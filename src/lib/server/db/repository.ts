@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import {
 	buildDefaultCycleLabel,
+	isCycleLabelTaken,
 	MAX_CYCLE_LABEL_LENGTH,
 	normalizeCycleLabel
 } from '#lib/shared/cycle.js';
@@ -122,13 +123,14 @@ export class CrowdGraderRepository {
 		);
 
 		const run = this.db.transaction(() => {
-			const duplicate = this.db
-				.prepare<[string], { found: number }>(
-					'SELECT 1 AS found FROM cycles WHERE label = ? COLLATE NOCASE LIMIT 1'
-				)
-				.get(label);
+			// Check with shared de-DE locale-aware helper so German umlaut case variants
+			// (e.g. "Frühjahr" vs "FRÜHJAHR") match frontend validation consistently.
+			const existingLabels = this.db
+				.prepare<[], { label: string }>('SELECT label FROM cycles')
+				.all()
+				.map((row) => row.label);
 
-			if (duplicate?.found === 1) {
+			if (isCycleLabelTaken(label, existingLabels)) {
 				throw new DuplicateCycleLabelError(label);
 			}
 

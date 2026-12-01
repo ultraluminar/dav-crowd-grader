@@ -75,18 +75,23 @@ export function suggestUniqueCycleLabel(
 	baseLabel: string,
 	existingLabels: readonly string[]
 ): string {
-	const base = normalizeCycleLabel(baseLabel);
+	const base = normalizeCycleLabel(baseLabel).slice(0, MAX_CYCLE_LABEL_LENGTH).trimEnd();
 	if (!base || !isCycleLabelTaken(base, existingLabels)) {
 		return base;
 	}
 
 	let suffix = 2;
 	while (suffix < 1000) {
-		const candidate = `${base} (${suffix})`;
+		const suffixText = ` (${suffix})`;
+		const maxBaseLen = Math.max(1, MAX_CYCLE_LABEL_LENGTH - suffixText.length);
+		const candidate = `${base.slice(0, maxBaseLen).trimEnd()}${suffixText}`;
 		if (!isCycleLabelTaken(candidate, existingLabels)) {
 			return candidate;
 		}
 		suffix++;
 	}
-	return `${base} (${Date.now()})`;
+
+	const fallbackSuffix = ` (${Date.now()})`;
+	const maxBaseLen = Math.max(1, MAX_CYCLE_LABEL_LENGTH - fallbackSuffix.length);
+	return `${base.slice(0, maxBaseLen).trimEnd()}${fallbackSuffix}`;
 }

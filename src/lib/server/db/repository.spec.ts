@@ -68,7 +68,7 @@ describe('CrowdGraderRepository (SQLite)', () => {
 		expect(cycles[1].ratedTagCount).toBe(2);
 	});
 
-	it('rejects duplicate cycle labels case-insensitively without altering the active cycle', () => {
+	it('rejects duplicate cycle labels case-insensitively (incl. German umlauts) without altering the active cycle', () => {
 		const c1 = repo.getActiveCycle();
 		const c2 = repo.startNewCycle('Umschrauben Frühjahr 2027');
 
@@ -76,6 +76,7 @@ describe('CrowdGraderRepository (SQLite)', () => {
 		expect(() => repo.startNewCycle('  umschrauben   frühjahr 2027 ')).toThrow(
 			DuplicateCycleLabelError
 		);
+		expect(() => repo.startNewCycle('Umschrauben FRÜHJAHR 2027')).toThrow(DuplicateCycleLabelError);
 		expect(() => repo.startNewCycle(c1.label.toLowerCase())).toThrow(DuplicateCycleLabelError);
 
 		// Active cycle remains intact after rejected duplicates

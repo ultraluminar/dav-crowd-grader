@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildDefaultCycleLabel,
 	isCycleLabelTaken,
+	MAX_CYCLE_LABEL_LENGTH,
 	normalizeCycleLabel,
 	suggestUniqueCycleLabel
 } from './cycle.js';
@@ -43,7 +44,7 @@ describe('seasonal cycle naming & uniqueness helpers', () => {
 		expect(isCycleLabelTaken('Umschrauben Frühjahr 2027', existing)).toBe(false);
 	});
 
-	it('suggests incremental unique labels when collisions occur', () => {
+	it('suggests incremental unique labels within MAX_CYCLE_LABEL_LENGTH when collisions occur', () => {
 		const existing = ['Umschrauben Winter 2026/27', 'Umschrauben Winter 2026/27 (2)'];
 		expect(suggestUniqueCycleLabel('Umschrauben Winter 2026/27', existing)).toBe(
 			'Umschrauben Winter 2026/27 (3)'
@@ -51,5 +52,11 @@ describe('seasonal cycle naming & uniqueness helpers', () => {
 		expect(suggestUniqueCycleLabel('Umschrauben Frühjahr 2027', existing)).toBe(
 			'Umschrauben Frühjahr 2027'
 		);
+
+		const maxLenLabel = 'A'.repeat(MAX_CYCLE_LABEL_LENGTH);
+		const suggestion = suggestUniqueCycleLabel(maxLenLabel, [maxLenLabel]);
+		expect(suggestion.length).toBeLessThanOrEqual(MAX_CYCLE_LABEL_LENGTH);
+		expect(suggestion.endsWith(' (2)')).toBe(true);
+		expect(isCycleLabelTaken(suggestion, [maxLenLabel])).toBe(false);
 	});
 });

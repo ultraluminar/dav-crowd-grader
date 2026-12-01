@@ -48,4 +48,4 @@ Das ausgearbeitete Gesamtkonzept ist modular in [`docs/`](./docs/) gegliedert:
 
 ## Projektstatus
 
-**Aktuelle Phase:** Konzept & Spezifikation abgeschlossen – bereit für die Implementierung von Phase 1 (MVP).
+**Aktuelle Phase:** Phase 1 (MVP) umgesetzt – bereit für Phase 2 (Einzel-Reset, Zyklus-Undo & QR-Sticker-Generator). Siehe [`docs/roadmap.md`](./docs/roadmap.md).

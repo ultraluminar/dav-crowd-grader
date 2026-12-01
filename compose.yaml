@@ -1,0 +1,36 @@
+services:
+  crowd-grader:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - DATABASE_PATH=/data/crowd-grader.sqlite
+      - TRUST_PROXY=true
+      - PROTOCOL_HEADER=x-forwarded-proto
+      - HOST_HEADER=x-forwarded-host
+      - ADDRESS_HEADER=x-forwarded-for
+      - BODY_SIZE_LIMIT=10M
+    volumes:
+      - grader-data:/data
+    expose:
+      - '3000'
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - crowd-grader
+
+volumes:
+  grader-data:
+  caddy-data:
+  caddy-config:

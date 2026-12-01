@@ -1,0 +1,4 @@
+# Kopiere diese Datei nach "Caddyfile" und ersetze die Domain durch eure Vereins-Subdomain.
+grad.dav-beispiel.de {
+	reverse_proxy crowd-grader:3000
+}

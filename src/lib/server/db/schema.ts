@@ -1,3 +1,5 @@
+export { buildDefaultCycleLabel } from '#lib/shared/cycle.js';
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS cycles (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -9,6 +11,9 @@ CREATE TABLE IF NOT EXISTS cycles (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cycles_single_active
     ON cycles(is_active) WHERE is_active = 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cycles_unique_label
+    ON cycles(label COLLATE NOCASE);
 
 CREATE TABLE IF NOT EXISTS tag_epochs (
     cycle_id      INTEGER NOT NULL REFERENCES cycles(id) ON DELETE CASCADE,
@@ -58,9 +63,3 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires
     ON admin_sessions(expires_at);
 `;
-
-export function buildDefaultCycleLabel(date: Date = new Date()): string {
-	const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-	const year = date.getUTCFullYear();
-	return `Umschrauben ${month}/${year}`;
-}

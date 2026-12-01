@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import { openDatabase } from './index.js';
-import { CrowdGraderRepository } from './repository.js';
+import { CrowdGraderRepository, DuplicateCycleLabelError } from './repository.js';
 
 describe('CrowdGraderRepository (SQLite)', () => {
 	let db: Database.Database;
@@ -17,7 +17,7 @@ describe('CrowdGraderRepository (SQLite)', () => {
 	});
 
 	it('seeds an active initial cycle and stamps schema user_version automatically', () => {
-		expect(db.pragma('user_version', { simple: true })).toBe(1);
+		expect(db.pragma('user_version', { simple: true })).toBe(2);
 		const active = repo.getActiveCycle();
 		expect(active.id).toBe(1);
 		expect(active.isActive).toBe(true);
@@ -51,9 +51,9 @@ describe('CrowdGraderRepository (SQLite)', () => {
 		repo.upsertVote(c1.id, 42, 0, 'voter-1', 9);
 		repo.upsertVote(c1.id, 17, 0, 'voter-1', 12);
 
-		const c2 = repo.startNewCycle('Herbst 2026');
+		const c2 = repo.startNewCycle('Umschrauben Herbst 2026');
 		expect(c2.id).not.toBe(c1.id);
-		expect(c2.label).toBe('Herbst 2026');
+		expect(c2.label).toBe('Umschrauben Herbst 2026');
 		expect(c2.isActive).toBe(true);
 		expect(repo.getTagGrades(c2.id, 42, 0)).toEqual([]);
 
@@ -66,6 +66,20 @@ describe('CrowdGraderRepository (SQLite)', () => {
 		expect(cycles[1].archivedAt).not.toBeNull();
 		expect(cycles[1].voteCount).toBe(2);
 		expect(cycles[1].ratedTagCount).toBe(2);
+	});
+
+	it('rejects duplicate cycle labels case-insensitively without altering the active cycle', () => {
+		const c1 = repo.getActiveCycle();
+		const c2 = repo.startNewCycle('Umschrauben Frühjahr 2027');
+
+		expect(() => repo.startNewCycle('Umschrauben Frühjahr 2027')).toThrow(DuplicateCycleLabelError);
+		expect(() => repo.startNewCycle('  umschrauben   frühjahr 2027 ')).toThrow(
+			DuplicateCycleLabelError
+		);
+		expect(() => repo.startNewCycle(c1.label.toLowerCase())).toThrow(DuplicateCycleLabelError);
+
+		// Active cycle remains intact after rejected duplicates
+		expect(repo.getActiveCycle().id).toBe(c2.id);
 	});
 
 	it('replaces allowed_members atomically during sync and handles deduplication', () => {

@@ -8,6 +8,12 @@
 		type CsvPreHashSummary,
 		type ParsedCsv
 	} from '#lib/shared/csv.js';
+	import {
+		isCycleLabelTaken,
+		MAX_CYCLE_LABEL_LENGTH,
+		normalizeCycleLabel,
+		suggestUniqueCycleLabel
+	} from '#lib/shared/cycle.js';
 	import { formatGermanDate } from '#lib/shared/format.js';
 	import { isWebCryptoAvailable } from '#lib/shared/member-hash.js';
 	import type { PageProps } from './$types';
@@ -23,11 +29,23 @@
 	let activeTab = $state<'cycles' | 'members'>('cycles');
 	let loggingOut = $state(false);
 
-	// Cycle reset state
-	let cycleLabel = $state('');
+	// Cycle reset state (prefilled with seasonal automatic label)
+	let cycleLabel = $derived(data.authenticated ? data.defaultCycleLabel : '');
 	let cycleConfirm = $state(false);
 	let cycleBusy = $state(false);
 	let cycleFeedback = $state<{ type: 'success' | 'error'; text: string } | null>(null);
+
+	const existingCycleLabels = $derived(data.authenticated ? data.cycles.map((c) => c.label) : []);
+	const normalizedCycleLabel = $derived(normalizeCycleLabel(cycleLabel));
+	const isCycleLabelEmpty = $derived(normalizedCycleLabel.length === 0);
+	const hasCycleLabelCollision = $derived(
+		!isCycleLabelEmpty && isCycleLabelTaken(normalizedCycleLabel, existingCycleLabels)
+	);
+	const suggestedCycleLabel = $derived(
+		hasCycleLabelCollision
+			? suggestUniqueCycleLabel(normalizedCycleLabel, existingCycleLabels)
+			: null
+	);
 
 	// Local CSV pre-hash state (never leaves the browser in plaintext)
 	let dragOver = $state(false);
@@ -81,14 +99,14 @@
 
 	async function handleStartCycle(event: SubmitEvent) {
 		event.preventDefault();
-		if (!cycleConfirm || cycleBusy) return;
+		if (!cycleConfirm || cycleBusy || isCycleLabelEmpty || hasCycleLabelCollision) return;
 		cycleBusy = true;
 		cycleFeedback = null;
 		try {
 			const res = await fetch('/api/admin/cycles', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ label: cycleLabel.trim() || undefined, confirm: true })
+				body: JSON.stringify({ label: normalizedCycleLabel, confirm: true })
 			});
 			const payload = (await res.json().catch(() => ({}))) as {
 				error?: string;
@@ -104,7 +122,6 @@
 				};
 				return;
 			}
-			cycleLabel = '';
 			cycleConfirm = false;
 			cycleFeedback = {
 				type: 'success',
@@ -357,18 +374,46 @@
 				</p>
 			</div>
 
-			<form class="stack" onsubmit={handleStartCycle}>
+			<form class="stack" onsubmit={handleStartCycle} novalidate>
 				<div class="field">
-					<label for="cycle-label-input">Bezeichnung (optional)</label>
+					<label for="cycle-label-input">Bezeichnung</label>
 					<input
 						id="cycle-label-input"
 						type="text"
 						class="input"
-						maxlength="80"
-						placeholder="z. B. Umschrauben Frühjahr 2027 (leer = automatisches Datum)"
+						class:input-invalid={hasCycleLabelCollision || isCycleLabelEmpty}
+						maxlength={MAX_CYCLE_LABEL_LENGTH}
+						aria-invalid={hasCycleLabelCollision || isCycleLabelEmpty}
+						aria-describedby="cycle-label-status"
 						bind:value={cycleLabel}
 						disabled={cycleBusy}
+						required
 					/>
+					{#if hasCycleLabelCollision}
+						<p id="cycle-label-status" class="field-error" role="alert">
+							Ein Zyklus mit dem Namen „{normalizedCycleLabel}“ existiert bereits. Der Name muss
+							eindeutig sein.
+							{#if suggestedCycleLabel}
+								<button
+									type="button"
+									class="suggestion-btn"
+									onclick={() => {
+										cycleLabel = suggestedCycleLabel;
+									}}
+								>
+									„{suggestedCycleLabel}“ übernehmen
+								</button>
+							{/if}
+						</p>
+					{:else if isCycleLabelEmpty}
+						<p id="cycle-label-status" class="field-error" role="alert">
+							Bitte gib eine eindeutige Bezeichnung für den Umschraub-Zyklus ein.
+						</p>
+					{:else}
+						<p id="cycle-label-status" class="field-hint">
+							Automatisch nach Jahreszeit vorausgefüllt – bei Bedarf frei anpassbar.
+						</p>
+					{/if}
 				</div>
 
 				<label class="checkbox-row" for="cycle-confirm-checkbox">
@@ -399,7 +444,7 @@
 					id="start-cycle-btn"
 					type="submit"
 					class="btn btn-primary"
-					disabled={!cycleConfirm || cycleBusy}
+					disabled={!cycleConfirm || cycleBusy || isCycleLabelEmpty || hasCycleLabelCollision}
 				>
 					{cycleBusy ? 'Starte neuen Zyklus …' : 'Neuen Umschraub-Zyklus starten'}
 				</button>
@@ -776,5 +821,41 @@
 		cursor: pointer;
 		font-weight: 600;
 		margin-bottom: 0.35rem;
+	}
+
+	.input-invalid {
+		border-color: var(--danger-border);
+	}
+
+	.input-invalid:focus {
+		border-color: var(--danger-text);
+		box-shadow: 0 0 0 3px hsl(0 68% 46% / 0.22);
+	}
+
+	.field-error {
+		margin: 0.15rem 0 0;
+		font-size: 0.85rem;
+		line-height: 1.45;
+		color: var(--danger-text);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.35rem 0.55rem;
+	}
+
+	.suggestion-btn {
+		border: 1px solid var(--danger-border);
+		background: var(--danger-bg);
+		color: var(--danger-text);
+		border-radius: var(--radius-pill);
+		padding: 0.15rem 0.6rem;
+		font-size: 0.8rem;
+		font-weight: 600;
+		cursor: pointer;
+		transition: filter 120ms ease;
+	}
+
+	.suggestion-btn:hover {
+		filter: brightness(0.95);
 	}
 </style>

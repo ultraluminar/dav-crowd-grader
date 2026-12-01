@@ -1,5 +1,16 @@
 import type Database from 'better-sqlite3';
-import { buildDefaultCycleLabel } from './schema.js';
+import {
+	buildDefaultCycleLabel,
+	MAX_CYCLE_LABEL_LENGTH,
+	normalizeCycleLabel
+} from '#lib/shared/cycle.js';
+
+export class DuplicateCycleLabelError extends Error {
+	constructor(public readonly label: string) {
+		super(`Ein Umschraub-Zyklus mit dem Namen „${label}“ existiert bereits.`);
+		this.name = 'DuplicateCycleLabelError';
+	}
+}
 
 export interface Cycle {
 	id: number;
@@ -104,19 +115,42 @@ export class CrowdGraderRepository {
 	}
 
 	startNewCycle(rawLabel?: string): Cycle {
-		const trimmed = rawLabel?.trim();
-		const label = trimmed && trimmed.length > 0 ? trimmed.slice(0, 80) : buildDefaultCycleLabel();
+		const normalized = rawLabel !== undefined ? normalizeCycleLabel(rawLabel) : '';
+		const label = (normalized.length > 0 ? normalized : buildDefaultCycleLabel()).slice(
+			0,
+			MAX_CYCLE_LABEL_LENGTH
+		);
 
 		const run = this.db.transaction(() => {
+			const duplicate = this.db
+				.prepare<[string], { found: number }>(
+					'SELECT 1 AS found FROM cycles WHERE label = ? COLLATE NOCASE LIMIT 1'
+				)
+				.get(label);
+
+			if (duplicate?.found === 1) {
+				throw new DuplicateCycleLabelError(label);
+			}
+
 			this.db
 				.prepare(
 					"UPDATE cycles SET is_active = 0, archived_at = datetime('now') WHERE is_active = 1"
 				)
 				.run();
 
-			const result = this.db
-				.prepare('INSERT INTO cycles (label, is_active) VALUES (?, 1)')
-				.run(label);
+			let result;
+			try {
+				result = this.db.prepare('INSERT INTO cycles (label, is_active) VALUES (?, 1)').run(label);
+			} catch (err) {
+				if (
+					err instanceof Error &&
+					'code' in err &&
+					(err as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
+				) {
+					throw new DuplicateCycleLabelError(label);
+				}
+				throw err;
+			}
 
 			const created = this.db
 				.prepare<[number | bigint], RawCycleRow>(

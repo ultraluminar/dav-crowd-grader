@@ -1,4 +1,5 @@
 import { getRepository } from '#lib/server/db/index.js';
+import { buildDefaultCycleLabel } from '#lib/shared/cycle.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
@@ -12,6 +13,7 @@ export const load: PageServerLoad = ({ locals }) => {
 	return {
 		authenticated: true as const,
 		cycles: repo.listCyclesWithStats(),
-		memberSync: repo.getMemberSyncInfo()
+		memberSync: repo.getMemberSyncInfo(),
+		defaultCycleLabel: buildDefaultCycleLabel()
 	};
 };

@@ -1,11 +1,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { suggestUniqueCycleLabel } from '#lib/shared/cycle.js';
 import { getConfig } from '../config.js';
 import { buildDefaultCycleLabel, SCHEMA_SQL } from './schema.js';
 import { CrowdGraderRepository } from './repository.js';
 
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
+
+function deduplicateLegacyCycleLabels(db: Database.Database): void {
+	const rows = db
+		.prepare<[], { id: number; label: string }>('SELECT id, label FROM cycles ORDER BY id ASC')
+		.all();
+	const seen: string[] = [];
+	const update = db.prepare('UPDATE cycles SET label = ? WHERE id = ?');
+
+	for (const row of rows) {
+		const unique = suggestUniqueCycleLabel(row.label, seen);
+		if (unique !== row.label) {
+			update.run(unique, row.id);
+		}
+		seen.push(unique);
+	}
+}
 
 export function openDatabase(dbPath: string): Database.Database {
 	if (dbPath !== ':memory:') {
@@ -19,9 +36,17 @@ export function openDatabase(dbPath: string): Database.Database {
 	db.pragma('busy_timeout = 5000');
 
 	const currentVersion = db.pragma('user_version', { simple: true }) as number;
-	if (currentVersion < CURRENT_SCHEMA_VERSION) {
+	if (currentVersion === 0) {
 		db.exec(SCHEMA_SQL);
 		db.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`);
+	} else if (currentVersion < 2) {
+		db.transaction(() => {
+			deduplicateLegacyCycleLabels(db);
+			db.exec(
+				'CREATE UNIQUE INDEX IF NOT EXISTS idx_cycles_unique_label ON cycles(label COLLATE NOCASE);'
+			);
+			db.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`);
+		})();
 	}
 
 	const activeCount = db

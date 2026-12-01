@@ -5,11 +5,33 @@ import {
 	MAX_CYCLE_LABEL_LENGTH,
 	normalizeCycleLabel
 } from '#lib/shared/cycle.js';
+import { computeWallGradeDistribution, type WallGradeDistribution } from '#lib/shared/uiaa.js';
 
 export class DuplicateCycleLabelError extends Error {
 	constructor(public readonly label: string) {
 		super(`Ein Umschraub-Zyklus mit dem Namen „${label}“ existiert bereits.`);
 		this.name = 'DuplicateCycleLabelError';
+	}
+}
+
+export class CycleNotFoundError extends Error {
+	constructor(public readonly cycleId: number) {
+		super(`Umschraub-Zyklus #${cycleId} wurde nicht gefunden.`);
+		this.name = 'CycleNotFoundError';
+	}
+}
+
+export class CycleAlreadyActiveError extends Error {
+	constructor(public readonly cycleId: number) {
+		super(`Umschraub-Zyklus #${cycleId} ist bereits aktiv.`);
+		this.name = 'CycleAlreadyActiveError';
+	}
+}
+
+export class TagResetUndoError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'TagResetUndoError';
 	}
 }
 
@@ -24,6 +46,41 @@ export interface Cycle {
 export interface CycleWithStats extends Cycle {
 	voteCount: number;
 	ratedTagCount: number;
+}
+
+export interface CycleWithDetailedStats extends CycleWithStats {
+	distribution: WallGradeDistribution;
+}
+
+export interface ReactivateCycleResult {
+	reactivatedCycle: Cycle;
+	previousCycleAction: 'deleted_empty' | 'archived';
+	previousCycleLabel: string;
+}
+
+export interface TagResetStatus {
+	cycleId: number;
+	tagId: number;
+	currentEpoch: number;
+	activeVoteCount: number;
+	previousEpochVoteCount: number;
+	canUndo: boolean;
+	updatedAt: string | null;
+}
+
+export interface ResetTagResult {
+	cycleId: number;
+	tagId: number;
+	previousEpoch: number;
+	currentEpoch: number;
+	archivedVoteCount: number;
+}
+
+export interface UndoTagResetResult {
+	cycleId: number;
+	tagId: number;
+	currentEpoch: number;
+	restoredVoteCount: number;
 }
 
 export interface MemberSessionRecord {
@@ -115,6 +172,46 @@ export class CrowdGraderRepository {
 		}));
 	}
 
+	listCyclesWithDetailedStats(grades: readonly string[]): CycleWithDetailedStats[] {
+		const cycles = this.listCyclesWithStats();
+		const voteRows = this.db
+			.prepare<[], { cycle_id: number; tag_id: number; grade_index: number }>(
+				`
+				SELECT v.cycle_id, v.tag_id, v.grade_index
+				FROM votes v
+				WHERE v.tag_epoch = COALESCE(
+					(SELECT te.current_epoch FROM tag_epochs te WHERE te.cycle_id = v.cycle_id AND te.tag_id = v.tag_id),
+					0
+				)
+				`
+			)
+			.all();
+
+		const byCycle = new Map<number, Map<number, number[]>>();
+		for (const row of voteRows) {
+			let tagMap = byCycle.get(row.cycle_id);
+			if (!tagMap) {
+				tagMap = new Map<number, number[]>();
+				byCycle.set(row.cycle_id, tagMap);
+			}
+			let list = tagMap.get(row.tag_id);
+			if (!list) {
+				list = [];
+				tagMap.set(row.tag_id, list);
+			}
+			list.push(row.grade_index);
+		}
+
+		return cycles.map((cycle) => {
+			const tagMap = byCycle.get(cycle.id);
+			const votesPerTag = tagMap ? Array.from(tagMap.values()) : [];
+			return {
+				...cycle,
+				distribution: computeWallGradeDistribution(votesPerTag, grades)
+			};
+		});
+	}
+
 	startNewCycle(rawLabel?: string): Cycle {
 		const normalized = rawLabel !== undefined ? normalizeCycleLabel(rawLabel) : '';
 		const label = (normalized.length > 0 ? normalized : buildDefaultCycleLabel()).slice(
@@ -169,6 +266,78 @@ export class CrowdGraderRepository {
 		return run();
 	}
 
+	/**
+	 * Reactivates an archived cycle (e.g. Undo after an accidental wall reset).
+	 * If the replaced active cycle has 0 votes, it is deleted so its seasonal label is freed.
+	 * If it already has >= 1 vote, it is safely archived so no member ratings are lost.
+	 */
+	reactivateCycle(targetCycleId: number): ReactivateCycleResult {
+		const run = this.db.transaction(() => {
+			const target = this.db
+				.prepare<[number], RawCycleRow>(
+					'SELECT id, label, started_at, archived_at, is_active FROM cycles WHERE id = ?'
+				)
+				.get(targetCycleId);
+
+			if (!target) {
+				throw new CycleNotFoundError(targetCycleId);
+			}
+			if (target.is_active === 1) {
+				throw new CycleAlreadyActiveError(targetCycleId);
+			}
+
+			const currentActive = this.db
+				.prepare<[], RawCycleRow>(
+					'SELECT id, label, started_at, archived_at, is_active FROM cycles WHERE is_active = 1 LIMIT 1'
+				)
+				.get();
+
+			let previousCycleAction: 'deleted_empty' | 'archived' = 'archived';
+			let previousCycleLabel = '';
+
+			if (currentActive) {
+				previousCycleLabel = currentActive.label;
+				const voteCountRow = this.db
+					.prepare<[number], { count: number }>(
+						'SELECT COUNT(*) AS count FROM votes WHERE cycle_id = ?'
+					)
+					.get(currentActive.id);
+
+				if ((voteCountRow?.count ?? 0) === 0) {
+					this.db.prepare('DELETE FROM cycles WHERE id = ?').run(currentActive.id);
+					previousCycleAction = 'deleted_empty';
+				} else {
+					this.db
+						.prepare("UPDATE cycles SET is_active = 0, archived_at = datetime('now') WHERE id = ?")
+						.run(currentActive.id);
+					previousCycleAction = 'archived';
+				}
+			}
+
+			this.db
+				.prepare('UPDATE cycles SET is_active = 1, archived_at = NULL WHERE id = ?')
+				.run(targetCycleId);
+
+			const updated = this.db
+				.prepare<[number], RawCycleRow>(
+					'SELECT id, label, started_at, archived_at, is_active FROM cycles WHERE id = ?'
+				)
+				.get(targetCycleId);
+
+			if (!updated) {
+				throw new CycleNotFoundError(targetCycleId);
+			}
+
+			return {
+				reactivatedCycle: mapCycle(updated),
+				previousCycleAction,
+				previousCycleLabel
+			};
+		});
+
+		return run();
+	}
+
 	getTagEpoch(cycleId: number, tagId: number): number {
 		const row = this.db
 			.prepare<[number, number], { current_epoch: number }>(
@@ -176,6 +345,152 @@ export class CrowdGraderRepository {
 			)
 			.get(cycleId, tagId);
 		return row?.current_epoch ?? 0;
+	}
+
+	getTagStatusInActiveCycle(tagId: number): TagResetStatus {
+		const activeCycle = this.getActiveCycle();
+		const epochRow = this.db
+			.prepare<[number, number], { current_epoch: number; updated_at: string }>(
+				'SELECT current_epoch, updated_at FROM tag_epochs WHERE cycle_id = ? AND tag_id = ?'
+			)
+			.get(activeCycle.id, tagId);
+
+		const currentEpoch = epochRow?.current_epoch ?? 0;
+		const activeCountRow = this.db
+			.prepare<[number, number, number], { count: number }>(
+				'SELECT COUNT(*) AS count FROM votes WHERE cycle_id = ? AND tag_id = ? AND tag_epoch = ?'
+			)
+			.get(activeCycle.id, tagId, currentEpoch);
+		const activeVoteCount = activeCountRow?.count ?? 0;
+
+		let previousEpochVoteCount = 0;
+		if (currentEpoch > 0) {
+			const prevRow = this.db
+				.prepare<[number, number, number], { count: number }>(
+					'SELECT COUNT(*) AS count FROM votes WHERE cycle_id = ? AND tag_id = ? AND tag_epoch = ?'
+				)
+				.get(activeCycle.id, tagId, currentEpoch - 1);
+			previousEpochVoteCount = prevRow?.count ?? 0;
+		}
+
+		return {
+			cycleId: activeCycle.id,
+			tagId,
+			currentEpoch,
+			activeVoteCount,
+			previousEpochVoteCount,
+			canUndo: currentEpoch > 0 && activeVoteCount === 0,
+			updatedAt: epochRow?.updated_at ?? null
+		};
+	}
+
+	listResetTagsInActiveCycle(): TagResetStatus[] {
+		const activeCycle = this.getActiveCycle();
+		const rows = this.db
+			.prepare<[number], { tag_id: number; current_epoch: number; updated_at: string }>(
+				`
+				SELECT tag_id, current_epoch, updated_at
+				FROM tag_epochs
+				WHERE cycle_id = ? AND current_epoch > 0
+				ORDER BY updated_at DESC, tag_id ASC
+				`
+			)
+			.all(activeCycle.id);
+
+		return rows.map((row) => this.getTagStatusInActiveCycle(row.tag_id));
+	}
+
+	/**
+	 * Emergency single-tag reset: increments `tag_epochs.current_epoch` for one tag in the active cycle.
+	 * Previous votes remain archived in the earlier epoch while the tag restarts cleanly at 0 votes.
+	 */
+	resetTagInActiveCycle(tagId: number): ResetTagResult {
+		const run = this.db.transaction(() => {
+			const activeCycle = this.getActiveCycle();
+			const previousEpoch = this.getTagEpoch(activeCycle.id, tagId);
+			const archivedCountRow = this.db
+				.prepare<[number, number, number], { count: number }>(
+					'SELECT COUNT(*) AS count FROM votes WHERE cycle_id = ? AND tag_id = ? AND tag_epoch = ?'
+				)
+				.get(activeCycle.id, tagId, previousEpoch);
+
+			const currentEpoch = previousEpoch + 1;
+			this.db
+				.prepare(
+					`
+					INSERT INTO tag_epochs (cycle_id, tag_id, current_epoch, updated_at)
+					VALUES (?, ?, ?, datetime('now'))
+					ON CONFLICT(cycle_id, tag_id)
+					DO UPDATE SET
+						current_epoch = excluded.current_epoch,
+						updated_at = datetime('now')
+					`
+				)
+				.run(activeCycle.id, tagId, currentEpoch);
+
+			return {
+				cycleId: activeCycle.id,
+				tagId,
+				previousEpoch,
+				currentEpoch,
+				archivedVoteCount: archivedCountRow?.count ?? 0
+			};
+		});
+
+		return run();
+	}
+
+	/**
+	 * Reverts an accidental single-tag reset when the fresh epoch still has 0 votes.
+	 */
+	undoTagResetInActiveCycle(tagId: number): UndoTagResetResult {
+		const run = this.db.transaction(() => {
+			const activeCycle = this.getActiveCycle();
+			const currentEpoch = this.getTagEpoch(activeCycle.id, tagId);
+			if (currentEpoch <= 0) {
+				throw new TagResetUndoError(`Für Schild #${tagId} liegt kein Einzel-Reset vor.`);
+			}
+
+			const currentCountRow = this.db
+				.prepare<[number, number, number], { count: number }>(
+					'SELECT COUNT(*) AS count FROM votes WHERE cycle_id = ? AND tag_id = ? AND tag_epoch = ?'
+				)
+				.get(activeCycle.id, tagId, currentEpoch);
+
+			if ((currentCountRow?.count ?? 0) > 0) {
+				throw new TagResetUndoError(
+					`Der Einzel-Reset für Schild #${tagId} kann nicht mehr rückgängig gemacht werden, da bereits neue Bewertungen abgegeben wurden.`
+				);
+			}
+
+			const restoredEpoch = currentEpoch - 1;
+			if (restoredEpoch === 0) {
+				this.db
+					.prepare('DELETE FROM tag_epochs WHERE cycle_id = ? AND tag_id = ?')
+					.run(activeCycle.id, tagId);
+			} else {
+				this.db
+					.prepare(
+						"UPDATE tag_epochs SET current_epoch = ?, updated_at = datetime('now') WHERE cycle_id = ? AND tag_id = ?"
+					)
+					.run(restoredEpoch, activeCycle.id, tagId);
+			}
+
+			const restoredCountRow = this.db
+				.prepare<[number, number, number], { count: number }>(
+					'SELECT COUNT(*) AS count FROM votes WHERE cycle_id = ? AND tag_id = ? AND tag_epoch = ?'
+				)
+				.get(activeCycle.id, tagId, restoredEpoch);
+
+			return {
+				cycleId: activeCycle.id,
+				tagId,
+				currentEpoch: restoredEpoch,
+				restoredVoteCount: restoredCountRow?.count ?? 0
+			};
+		});
+
+		return run();
 	}
 
 	getTagGrades(cycleId: number, tagId: number, tagEpoch: number): number[] {

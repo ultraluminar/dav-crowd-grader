@@ -31,12 +31,12 @@ Ziel: Lauffähige, sichere Grundversion für den ersten Einsatz an der Kletterwa
 
 Ziel: Vollständige Alltagstauglichkeit für die Vereinsverwaltung ohne externe Hilfstools.
 
-* [ ] **Notfall-Einzel-Reset:** Einzelne Schild-ID im aktiven Zyklus über `tag_epochs` zurücksetzen.
-* [ ] **Zyklus-Archiv & Undo:** Übersicht archivierter Umschraub-Zyklen mit anonymen Kennzahlen (Gesamtbewertungen, bewertete Schilder, Gradverteilung der Wand) + Reaktivieren-Funktion bei Fehlklick.
-* [ ] **Integrierter QR-Sticker-Generator (`/admin/qr-print`):**
+* [x] **Notfall-Einzel-Reset:** Einzelne Schild-ID im aktiven Zyklus über `tag_epochs` zurücksetzen.
+* [x] **Zyklus-Archiv & Undo:** Übersicht archivierter Umschraub-Zyklen mit anonymen Kennzahlen (Gesamtbewertungen, bewertete Schilder, Gradverteilung der Wand) + Reaktivieren-Funktion bei Fehlklick.
+* [x] **Integrierter QR-Sticker-Generator (`/admin/qr-print`):**
   * Erzeugung von QR-Codes mit Error Correction Level `H`, kurzer URL und großer Schild-Nummer `#01…#N`.
   * Konfigurierbares Druckraster (z. B. 35×45 mm, 40×40 mm, Standard-A4-Bögen) als saubere `@media print`-Ansicht (direkt als PDF speicherbar).
-* [ ] **Automatischer Session-Cleanup:** Periodisches Aufräumen abgelaufener Sessions in SQLite.
+* [x] **Automatischer Session-Cleanup:** Periodisches Aufräumen abgelaufener Sessions in SQLite.
 
 **Akzeptanzkriterium Phase 2:** Ein Ehrenamtlicher ohne Entwicklerkenntnisse kann QR-Bögen selbst ausdrucken, versehentliche Resets rückgängig machen und einzelne nachgeschraubte Routen gezielt zurücksetzen.
 

@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
+import { buildUiaaScale } from '#lib/shared/uiaa.js';
 import { openDatabase } from './index.js';
-import { CrowdGraderRepository, DuplicateCycleLabelError } from './repository.js';
+import {
+	CrowdGraderRepository,
+	CycleAlreadyActiveError,
+	CycleNotFoundError,
+	DuplicateCycleLabelError,
+	TagResetUndoError
+} from './repository.js';
 
 describe('CrowdGraderRepository (SQLite)', () => {
 	let db: Database.Database;
@@ -110,5 +117,129 @@ describe('CrowdGraderRepository (SQLite)', () => {
 		expect(repo.hasValidAdminSession('admin-hash-1')).toBe(true);
 		repo.deleteAdminSession('admin-hash-1');
 		expect(repo.hasValidAdminSession('admin-hash-1')).toBe(false);
+	});
+
+	it('reactivates an archived cycle and auto-deletes the replaced empty accidental cycle (freeing its name)', () => {
+		const c1 = repo.getActiveCycle();
+		repo.upsertVote(c1.id, 42, 0, 'voter-1', 10);
+
+		const accidental = repo.startNewCycle('Umschrauben Frühjahr 2027');
+		expect(repo.getActiveCycle().id).toBe(accidental.id);
+
+		const res = repo.reactivateCycle(c1.id);
+		expect(res.previousCycleAction).toBe('deleted_empty');
+		expect(res.previousCycleLabel).toBe('Umschrauben Frühjahr 2027');
+		expect(res.reactivatedCycle.id).toBe(c1.id);
+		expect(res.reactivatedCycle.isActive).toBe(true);
+		expect(res.reactivatedCycle.archivedAt).toBeNull();
+
+		// Deleted empty cycle's name is free again!
+		expect(repo.listCyclesWithStats()).toHaveLength(1);
+		const recreated = repo.startNewCycle('Umschrauben Frühjahr 2027');
+		expect(recreated.label).toBe('Umschrauben Frühjahr 2027');
+	});
+
+	it('archives (never deletes) a replaced active cycle when it already has >= 1 vote', () => {
+		const c1 = repo.getActiveCycle();
+		repo.upsertVote(c1.id, 42, 0, 'voter-1', 10);
+
+		const c2 = repo.startNewCycle('Umschrauben Sommer 2027');
+		repo.upsertVote(c2.id, 17, 0, 'voter-2', 12);
+
+		const res = repo.reactivateCycle(c1.id);
+		expect(res.previousCycleAction).toBe('archived');
+		expect(repo.getActiveCycle().id).toBe(c1.id);
+
+		const all = repo.listCyclesWithStats();
+		expect(all).toHaveLength(2);
+		expect(all.find((c) => c.id === c2.id)?.isActive).toBe(false);
+		expect(all.find((c) => c.id === c2.id)?.voteCount).toBe(1);
+
+		expect(() => repo.reactivateCycle(c1.id)).toThrow(CycleAlreadyActiveError);
+		expect(() => repo.reactivateCycle(99999)).toThrow(CycleNotFoundError);
+	});
+
+	it('supports emergency single-tag reset and undo while protecting newly submitted votes', () => {
+		const c1 = repo.getActiveCycle();
+		repo.upsertVote(c1.id, 42, 0, 'voter-1', 10);
+		repo.upsertVote(c1.id, 42, 0, 'voter-2', 11);
+		repo.upsertVote(c1.id, 17, 0, 'voter-1', 9);
+
+		const resetRes = repo.resetTagInActiveCycle(42);
+		expect(resetRes.previousEpoch).toBe(0);
+		expect(resetRes.currentEpoch).toBe(1);
+		expect(resetRes.archivedVoteCount).toBe(2);
+
+		// Tag 42 now starts at 0 votes while Tag 17 is untouched
+		expect(repo.getTagGrades(c1.id, 42, 1)).toEqual([]);
+		expect(repo.getTagGrades(c1.id, 17, 0)).toEqual([9]);
+
+		const resetList = repo.listResetTagsInActiveCycle();
+		expect(resetList).toHaveLength(1);
+		expect(resetList[0].tagId).toBe(42);
+		expect(resetList[0].canUndo).toBe(true);
+
+		// Undo restores the previous 2 votes cleanly when new epoch has 0 votes
+		const undoRes = repo.undoTagResetInActiveCycle(42);
+		expect(undoRes.currentEpoch).toBe(0);
+		expect(undoRes.restoredVoteCount).toBe(2);
+		expect(repo.getTagGrades(c1.id, 42, 0).sort((a, b) => a - b)).toEqual([10, 11]);
+		expect(repo.listResetTagsInActiveCycle()).toEqual([]);
+
+		// Reset again, record a new vote -> undo is now blocked to avoid hiding real votes
+		repo.resetTagInActiveCycle(42);
+		repo.upsertVote(c1.id, 42, 1, 'voter-3', 14);
+		expect(repo.getTagStatusInActiveCycle(42).canUndo).toBe(false);
+		expect(() => repo.undoTagResetInActiveCycle(42)).toThrow(TagResetUndoError);
+	});
+
+	it('computes detailed wall grade distributions per cycle using only active tag epochs', () => {
+		const grades = buildUiaaScale();
+		const c1 = repo.getActiveCycle();
+
+		// Tag 42: initially 2 old votes at grade 3 (index 0), then single-reset -> 1 new vote at 7- (index 11)
+		repo.upsertVote(c1.id, 42, 0, 'v1', 0);
+		repo.upsertVote(c1.id, 42, 0, 'v2', 0);
+		repo.resetTagInActiveCycle(42);
+		repo.upsertVote(c1.id, 42, 1, 'v3', 11);
+
+		// Tag 17: 2 votes [10 (6+), 11 (7-)] -> median 6+/7-
+		repo.upsertVote(c1.id, 17, 0, 'v1', 10);
+		repo.upsertVote(c1.id, 17, 0, 'v2', 11);
+
+		const detailed = repo.listCyclesWithDetailedStats(grades);
+		expect(detailed).toHaveLength(1);
+		expect(detailed[0].voteCount).toBe(3);
+		expect(detailed[0].ratedTagCount).toBe(2);
+		expect(detailed[0].distribution.byRouteMedian.map((b) => [b.label, b.count])).toEqual([
+			['6+', 0],
+			['6+/7-', 1],
+			['7-', 1]
+		]);
+		expect(detailed[0].distribution.byRawVotes.map((b) => [b.label, b.count])).toEqual([
+			['6+', 1],
+			['7-', 2]
+		]);
+	});
+
+	it('purges expired member and admin sessions while keeping active ones intact', () => {
+		repo.createMemberSession('active-member', 'm1', 30);
+		repo.createAdminSession('active-admin', 60);
+
+		db.prepare(
+			"INSERT INTO member_sessions (session_id_hash, member_hash, expires_at) VALUES ('expired-member', 'm2', datetime('now', '-1 day'))"
+		).run();
+		db.prepare(
+			"INSERT INTO admin_sessions (session_id_hash, expires_at) VALUES ('expired-admin', datetime('now', '-5 minutes'))"
+		).run();
+
+		const cleaned = repo.cleanupExpiredSessions();
+		expect(cleaned.deletedMemberSessions).toBe(1);
+		expect(cleaned.deletedAdminSessions).toBe(1);
+
+		expect(repo.getMemberSession('active-member')).not.toBeNull();
+		expect(repo.hasValidAdminSession('active-admin')).toBe(true);
+		expect(repo.getMemberSession('expired-member')).toBeNull();
+		expect(repo.hasValidAdminSession('expired-admin')).toBe(false);
 	});
 });

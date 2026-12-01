@@ -1,0 +1,61 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { getConfig } from '../config.js';
+import { buildDefaultCycleLabel, SCHEMA_SQL } from './schema.js';
+import { CrowdGraderRepository } from './repository.js';
+
+export function openDatabase(dbPath: string): Database.Database {
+	if (dbPath !== ':memory:') {
+		const dir = path.dirname(dbPath);
+		fs.mkdirSync(dir, { recursive: true });
+	}
+
+	const db = new Database(dbPath);
+	db.pragma('journal_mode = WAL');
+	db.pragma('foreign_keys = ON');
+	db.pragma('busy_timeout = 5000');
+
+	db.exec(SCHEMA_SQL);
+
+	const activeCount = db
+		.prepare<[], { count: number }>('SELECT COUNT(*) AS count FROM cycles WHERE is_active = 1')
+		.get();
+
+	if (!activeCount || activeCount.count === 0) {
+		const anyCycle = db
+			.prepare<[], { id: number }>('SELECT id FROM cycles ORDER BY id DESC LIMIT 1')
+			.get();
+		if (anyCycle) {
+			db.prepare('UPDATE cycles SET is_active = 1, archived_at = NULL WHERE id = ?').run(
+				anyCycle.id
+			);
+		} else {
+			db.prepare('INSERT INTO cycles (label, is_active) VALUES (?, 1)').run(
+				buildDefaultCycleLabel()
+			);
+		}
+	}
+
+	return db;
+}
+
+let dbInstance: Database.Database | null = null;
+let repoInstance: CrowdGraderRepository | null = null;
+
+export function getRepository(): CrowdGraderRepository {
+	if (!repoInstance) {
+		const config = getConfig();
+		dbInstance = openDatabase(config.databasePath);
+		repoInstance = new CrowdGraderRepository(dbInstance);
+	}
+	return repoInstance;
+}
+
+export function closeDatabaseForTests(): void {
+	if (dbInstance) {
+		dbInstance.close();
+		dbInstance = null;
+	}
+	repoInstance = null;
+}

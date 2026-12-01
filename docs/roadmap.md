@@ -8,17 +8,17 @@ Der Aufbau der Anwendung erfolgt in drei schlanken, klar abgrenzbaren Phasen. Je
 
 Ziel: Lauffähige, sichere Grundversion für den ersten Einsatz an der Kletterwand.
 
-* [ ] **Projekt-Setup:** SvelteKit (`adapter-node`), TypeScript, SQLite (`better-sqlite3` + Migrationen), Dockerfile & `compose.yaml`.
-* [ ] **Geteiltes Kernmodul (`src/lib/shared/`):**
+* [x] **Projekt-Setup:** SvelteKit (`adapter-node`), TypeScript, SQLite (`better-sqlite3` + Migrationen), Dockerfile & `compose.yaml`.
+* [x] **Geteiltes Kernmodul (`src/lib/shared/`):**
   * UIAA-Skalen-Konfiguration (`3` bis `10+`, konfigurierbar) + Statistik-Berechnung (Median, Durchschnitt, Histogramm, Cold-Start-Flag) mit Unit-Tests.
   * Normalisierungs-Pipeline für DAV-Mitgliedsnummern und deutsche Nachnamen + Web-Crypto-`preHash` mit umfassenden Edge-Case-Tests (`Müller`/`Mueller`, `Weiß`/`Weiss`, Doppelnamen, führende Nullen, `SSS-OO-NNNNNN`).
-* [ ] **Datenbank & Krypto-Layer:** SQLite-Schema (`cycles`, `tag_epochs`, `allowed_members`, `votes`, `member_sessions`, `admin_sessions`), HMAC-SHA256-Peppering (`MEMBER_PEPPER`, `VOTE_PEPPER`), Session-Handling & Rate-Limiting.
-* [ ] **Mitglieder-UI (Mobile-First):**
+* [x] **Datenbank & Krypto-Layer:** SQLite-Schema (`cycles`, `tag_epochs`, `allowed_members`, `votes`, `member_sessions`, `admin_sessions`), HMAC-SHA256-Peppering (`MEMBER_PEPPER`, `VOTE_PEPPER`), Session-Handling & Rate-Limiting.
+* [x] **Mitglieder-UI (Mobile-First):**
   * Startseite `/` mit Schild-Nummer-Direkteingabe & Status.
   * Routenseite `/r/:tagId` mit Median, Durchschnitt, Stimmenanzahl, Vorläufig-Badge, Histogramm.
   * Inline-Login (Endziffern + Nachname → Client-Pre-Hash) mit langfristigem Cookie.
   * Touch-optimierter UIAA-Grad-Picker zum Abgeben, Ändern und Zurückziehen der eigenen Bewertung.
-* [ ] **Basis-Admin (`/admin`):**
+* [x] **Basis-Admin (`/admin`):**
   * Passwort-Login + Rate-Limiting.
   * Drag-&-Drop CSV-Import mit lokalem Browser-Pre-Hashing, Spaltenauswahl & Vorschau.
   * Neuen Umschraub-Zyklus starten (Gesamt-Reset mit Archivierung).

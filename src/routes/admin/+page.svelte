@@ -281,10 +281,7 @@
 	{@const archivedCycles = data.cycles.filter((c) => !c.isActive)}
 
 	<div class="admin-topbar">
-		<div>
-			<h1 class="admin-title">Verwaltung</h1>
-			<p class="card-subtitle">{data.sectionName}</p>
-		</div>
+		<h1 class="admin-title">Verwaltung</h1>
 		<button
 			id="admin-logout-btn"
 			type="button"

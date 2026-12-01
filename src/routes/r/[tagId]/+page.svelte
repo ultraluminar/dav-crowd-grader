@@ -137,16 +137,18 @@
 	{:else}
 		<div class="metrics-grid">
 			<div class="metric-tile metric-primary">
-				<span class="metric-label">Median (UIAA)</span>
+				<span class="metric-label">Median</span>
 				<span id="median-value" class="metric-value mono">{stats.medianLabel}</span>
-				<span class="metric-foot">Robuster Mittelwert</span>
+				<span class="metric-foot">
+					{stats.medianTendency ?? 'Robuster Mittelwert'}
+				</span>
 			</div>
 
 			<div class="metric-tile">
 				<span class="metric-label">Durchschnitt</span>
 				<span id="mean-value" class="metric-value mono">{stats.meanLabel}</span>
-				<span class="metric-foot">
-					{stats.meanTendency ?? 'Ausgeglichen'}
+				<span class="metric-foot" aria-hidden={!stats.meanTendency}>
+					{stats.meanTendency ?? ''}
 				</span>
 			</div>
 		</div>
@@ -277,15 +279,16 @@
 	}
 
 	.metric-tile {
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-rows: auto 1fr minmax(1.25em, auto);
 		align-items: center;
+		justify-items: center;
 		text-align: center;
-		padding: 1rem 0.75rem;
+		padding: 1rem 0.65rem;
 		border-radius: var(--radius-md);
 		background: var(--bg-subtle);
 		border: 1px solid var(--border-subtle);
-		gap: 0.25rem;
+		gap: 0.3rem;
 	}
 
 	.metric-primary {
@@ -306,9 +309,11 @@
 	}
 
 	.metric-value {
-		font-size: clamp(1.85rem, 6vw, 2.35rem);
+		font-size: clamp(1.55rem, 5.8vw, 2.25rem);
 		font-weight: 800;
 		line-height: 1.1;
+		letter-spacing: -0.02em;
+		white-space: nowrap;
 		color: var(--text-primary);
 	}
 
@@ -318,6 +323,8 @@
 
 	.metric-foot {
 		font-size: 0.78rem;
+		line-height: 1.25;
+		min-height: 1.25em;
 		color: var(--text-muted);
 	}
 

@@ -127,8 +127,7 @@
 			<div>
 				<h2 class="status-heading">Eigene Bewertungen abgeben</h2>
 				<p class="card-subtitle">
-					Mitglieder unserer Sektion melden sich einmalig mit Endziffern der Mitgliedsnummer und
-					Nachnamen an.
+					Mitglieder unserer Sektion können sich mit der Mitgliedsnummer anmelden.
 				</p>
 			</div>
 			<button

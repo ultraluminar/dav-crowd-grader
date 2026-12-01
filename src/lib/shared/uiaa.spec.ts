@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildUiaaScale, computeGradeStats, isValidGradeIndex } from './uiaa.js';
+import {
+	buildUiaaScale,
+	computeGradeStats,
+	formatGradeStatistic,
+	isValidGradeIndex
+} from './uiaa.js';
 
 describe('UIAA scale & statistics', () => {
 	it('builds the default 23-step UIAA scale from 3 to 10+', () => {
@@ -34,53 +39,72 @@ describe('UIAA scale & statistics', () => {
 		expect(stats.count).toBe(0);
 		expect(stats.isPreliminary).toBe(false);
 		expect(stats.medianLabel).toBeNull();
+		expect(stats.medianTendency).toBeNull();
 		expect(stats.meanLabel).toBeNull();
+		expect(stats.meanTendency).toBeNull();
 		expect(stats.distribution).toEqual([]);
 	});
 
-	it('flags cold-start votes as preliminary below threshold', () => {
+	it('displays exact midpoint 6+/7- for BOTH median and mean with no tendency when votes sit halfway', () => {
 		const grades = buildUiaaScale();
-		// index 10 = 6+, index 11 = 7-
+		// index 10 = 6+, index 11 = 7- -> midpoint = 10.5
 		const stats = computeGradeStats([10, 11], grades, 3);
 		expect(stats.count).toBe(2);
 		expect(stats.isPreliminary).toBe(true);
-		expect(stats.medianLabel).toBe('6+ / 7-');
+		expect(stats.medianLabel).toBe('6+/7-');
+		expect(stats.medianTendency).toBeNull();
 		expect(stats.medianNumeric).toBe(10.5);
+		expect(stats.meanLabel).toBe('6+/7-');
+		expect(stats.meanTendency).toBeNull();
+		expect(stats.meanNumeric).toBe(10.5);
 	});
 
 	it('computes exact median for odd and even counts including midpoint splits', () => {
 		const grades = buildUiaaScale();
 
-		// Odd: [9 (6), 10 (6+), 14 (8-)] -> median = 6+ (robust against outlier 8-)
+		// Odd: [9 (6), 10 (6+), 14 (8-)] -> median = 6+, mean = 11.0 (exact 7-, no tendency!)
 		const oddStats = computeGradeStats([14, 9, 10], grades, 3);
 		expect(oddStats.isPreliminary).toBe(false);
 		expect(oddStats.medianLabel).toBe('6+');
-		expect(oddStats.meanLabel).toBe('7-'); // (9+10+14)/3 = 11.0 -> 7-
+		expect(oddStats.medianTendency).toBeNull();
+		expect(oddStats.meanLabel).toBe('7-');
+		expect(oddStats.meanTendency).toBeNull();
 
-		// Even landing on integer: [9 (6), 11 (7-)] -> midpoint 10 = 6+
+		// Even landing on integer: [9 (6), 11 (7-)] -> midpoint 10 = 6+, no tendency
 		const evenExact = computeGradeStats([9, 11], grades, 2);
 		expect(evenExact.medianLabel).toBe('6+');
+		expect(evenExact.meanLabel).toBe('6+');
+		expect(evenExact.meanTendency).toBeNull();
 
 		// Even landing on identical values: [10 (6+), 10 (6+)] -> 6+
 		const evenSame = computeGradeStats([10, 10], grades, 2);
 		expect(evenSame.medianLabel).toBe('6+');
+		expect(evenSame.meanTendency).toBeNull();
 
-		// Even landing between adjacent grades: [9 (6), 10 (6+)] -> "6 / 6+"
+		// Even landing between adjacent grades: [9 (6), 10 (6+)] -> "6/6+"
 		const evenSplit = computeGradeStats([9, 10], grades, 2);
-		expect(evenSplit.medianLabel).toBe('6 / 6+');
+		expect(evenSplit.medianLabel).toBe('6/6+');
+		expect(evenSplit.meanLabel).toBe('6/6+');
+		expect(evenSplit.meanTendency).toBeNull();
 	});
 
-	it('calculates mean tendency when fractional mean leans toward neighbor', () => {
+	it('calculates tendency only when off-center and omits it on exact values or exact midpoints', () => {
 		const grades = buildUiaaScale();
-		// [10, 10, 11] -> mean = 10.333 -> rounded 10 (6+), diff +0.333 >= 0.2 -> Tendenz 7-
+		// [10, 10, 11] -> mean = 10.333 -> 6+, Tendenz 7-
 		const leanUp = computeGradeStats([10, 10, 11], grades, 3);
 		expect(leanUp.meanLabel).toBe('6+');
 		expect(leanUp.meanTendency).toBe('Tendenz 7-');
 
-		// [10, 11, 11] -> mean = 10.667 -> rounded 11 (7-), diff -0.333 <= -0.2 -> Tendenz 6+
+		// [10, 11, 11] -> mean = 10.667 -> 7-, Tendenz 6+
 		const leanDown = computeGradeStats([10, 11, 11], grades, 3);
 		expect(leanDown.meanLabel).toBe('7-');
 		expect(leanDown.meanTendency).toBe('Tendenz 6+');
+
+		// Exact integer & exact midpoint via helper
+		expect(formatGradeStatistic(10, grades)).toEqual({ label: '6+', tendency: null });
+		expect(formatGradeStatistic(10.5, grades)).toEqual({ label: '6+/7-', tendency: null });
+		expect(formatGradeStatistic(10.1, grades)).toEqual({ label: '6+', tendency: null });
+		expect(formatGradeStatistic(10.3, grades)).toEqual({ label: '6+', tendency: 'Tendenz 7-' });
 	});
 
 	it('builds distribution histogram with +-1 neighbor padding and relative bar widths', () => {

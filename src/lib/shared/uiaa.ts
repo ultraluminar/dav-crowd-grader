@@ -39,6 +39,9 @@ export const MASTER_UIAA_GRADES = [
 export const DEFAULT_UIAA_MIN = '3';
 export const DEFAULT_UIAA_MAX = '10+';
 
+const FLOAT_EPSILON = 1e-9;
+const TENDENCY_THRESHOLD = 0.2;
+
 export interface GradeDistributionBucket {
 	index: number;
 	label: string;
@@ -52,6 +55,7 @@ export interface GradeStats {
 	isPreliminary: boolean;
 	minConfidenceVotes: number;
 	medianLabel: string | null;
+	medianTendency: string | null;
 	medianNumeric: number | null;
 	meanLabel: string | null;
 	meanTendency: string | null;
@@ -85,6 +89,44 @@ export function isValidGradeIndex(gradeIndex: number, grades: readonly string[])
 	return Number.isInteger(gradeIndex) && gradeIndex >= 0 && gradeIndex < grades.length;
 }
 
+/**
+ * Formats a continuous grade index uniformly for both Median and Mean:
+ * - Exact integer -> single UIAA grade, no tendency
+ * - Exact midpoint (k + 0.5) -> split grade "6+/7-", no tendency
+ * - Otherwise -> nearest UIAA grade + directional tendency when >= 0.2 steps off center
+ */
+export function formatGradeStatistic(
+	numeric: number,
+	grades: readonly string[]
+): { label: string; tendency: string | null } {
+	const clamped = Math.min(grades.length - 1, Math.max(0, numeric));
+	const nearestInt = Math.round(clamped);
+
+	if (Math.abs(clamped - nearestInt) < FLOAT_EPSILON) {
+		return { label: grades[nearestInt], tendency: null };
+	}
+
+	const lower = Math.floor(clamped);
+	const frac = clamped - lower;
+	if (Math.abs(frac - 0.5) < FLOAT_EPSILON && lower + 1 < grades.length) {
+		return {
+			label: `${grades[lower]}/${grades[lower + 1]}`,
+			tendency: null
+		};
+	}
+
+	const label = grades[nearestInt];
+	const diff = clamped - nearestInt;
+	let tendency: string | null = null;
+	if (diff >= TENDENCY_THRESHOLD && nearestInt + 1 < grades.length) {
+		tendency = `Tendenz ${grades[nearestInt + 1]}`;
+	} else if (diff <= -TENDENCY_THRESHOLD && nearestInt - 1 >= 0) {
+		tendency = `Tendenz ${grades[nearestInt - 1]}`;
+	}
+
+	return { label, tendency };
+}
+
 export function computeGradeStats(
 	gradeIndices: readonly number[],
 	grades: readonly string[],
@@ -99,6 +141,7 @@ export function computeGradeStats(
 			isPreliminary: false,
 			minConfidenceVotes,
 			medianLabel: null,
+			medianTendency: null,
 			medianNumeric: null,
 			meanLabel: null,
 			meanTendency: null,
@@ -108,37 +151,14 @@ export function computeGradeStats(
 	}
 
 	// Median calculation
-	let medianNumeric: number;
-	let medianLabel: string;
 	const mid = Math.floor(count / 2);
-
-	if (count % 2 === 1) {
-		medianNumeric = valid[mid];
-		medianLabel = grades[medianNumeric];
-	} else {
-		const lower = valid[mid - 1];
-		const upper = valid[mid];
-		medianNumeric = (lower + upper) / 2;
-		if (Number.isInteger(medianNumeric)) {
-			medianLabel = grades[medianNumeric];
-		} else {
-			medianLabel = `${grades[Math.floor(medianNumeric)]} / ${grades[Math.ceil(medianNumeric)]}`;
-		}
-	}
+	const medianNumeric = count % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+	const medianFormatted = formatGradeStatistic(medianNumeric, grades);
 
 	// Arithmetic mean calculation
 	const sum = valid.reduce((acc, idx) => acc + idx, 0);
 	const meanNumeric = sum / count;
-	const roundedMean = Math.min(grades.length - 1, Math.max(0, Math.round(meanNumeric)));
-	const meanLabel = grades[roundedMean];
-
-	const meanDiff = meanNumeric - roundedMean;
-	let meanTendency: string | null = null;
-	if (meanDiff >= 0.2 && roundedMean + 1 < grades.length) {
-		meanTendency = `Tendenz ${grades[roundedMean + 1]}`;
-	} else if (meanDiff <= -0.2 && roundedMean - 1 >= 0) {
-		meanTendency = `Tendenz ${grades[roundedMean - 1]}`;
-	}
+	const meanFormatted = formatGradeStatistic(meanNumeric, grades);
 
 	// Histogram distribution (min voted - 1 .. max voted + 1 for clear visual context)
 	const counts = new Map<number, number>();
@@ -172,10 +192,11 @@ export function computeGradeStats(
 		count,
 		isPreliminary: count < minConfidenceVotes,
 		minConfidenceVotes,
-		medianLabel,
+		medianLabel: medianFormatted.label,
+		medianTendency: medianFormatted.tendency,
 		medianNumeric,
-		meanLabel,
-		meanTendency,
+		meanLabel: meanFormatted.label,
+		meanTendency: meanFormatted.tendency,
 		meanNumeric,
 		distribution
 	};

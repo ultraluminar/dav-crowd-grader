@@ -9,7 +9,7 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async (event) => {
 	const config = getConfig();
-	const clientIp = getClientIp(event, config.trustProxy);
+	const clientIp = getClientIp(event, config.trustProxy, config.xffDepth);
 
 	const ipCheck = memberLoginIpLimiter.check(clientIp);
 	const globalCheck = memberLoginGlobalLimiter.check('global');
@@ -56,8 +56,6 @@ export const POST: RequestHandler = async (event) => {
 			{ status: 401 }
 		);
 	}
-
-	memberLoginIpLimiter.reset(clientIp);
 
 	const sessionToken = generateSessionToken();
 	const sessionIdHash = hashSessionToken(sessionToken);

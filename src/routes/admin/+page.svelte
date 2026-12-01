@@ -95,6 +95,9 @@
 				activeCycle?: { label: string };
 			};
 			if (!res.ok) {
+				if (res.status === 401) {
+					await invalidateAll();
+				}
 				cycleFeedback = {
 					type: 'error',
 					text: payload.error ?? 'Zyklus konnte nicht gestartet werden.'
@@ -115,7 +118,10 @@
 		}
 	}
 
+	let hashRunId = 0;
+
 	async function recomputeLocalHashes(csv: ParsedCsv, numIdx: number, nameIdx: number) {
+		const runId = ++hashRunId;
 		if (!isWebCryptoAvailable()) {
 			syncFeedback = {
 				type: 'error',
@@ -126,16 +132,22 @@
 		hashingCsv = true;
 		syncFeedback = null;
 		try {
-			hashSummary = await preHashCsvRows(csv.rows, numIdx, nameIdx, data.normalization);
+			const summary = await preHashCsvRows(csv.rows, numIdx, nameIdx, data.normalization);
+			if (runId !== hashRunId) return;
+			hashSummary = summary;
 		} catch {
+			if (runId !== hashRunId) return;
 			syncFeedback = { type: 'error', text: 'Fehler beim lokalen Hashen der CSV-Daten.' };
 			hashSummary = null;
 		} finally {
-			hashingCsv = false;
+			if (runId === hashRunId) {
+				hashingCsv = false;
+			}
 		}
 	}
 
 	async function loadCsvFile(file: File) {
+		hashRunId++;
 		syncFeedback = null;
 		hashSummary = null;
 		try {
@@ -168,6 +180,7 @@
 	function handleFileInputChange(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
+		input.value = '';
 		if (file) {
 			void loadCsvFile(file);
 		}
@@ -197,6 +210,9 @@
 				count?: number;
 			};
 			if (!res.ok) {
+				if (res.status === 401) {
+					await invalidateAll();
+				}
 				syncFeedback = {
 					type: 'error',
 					text: payload.error ?? 'Synchronisation fehlgeschlagen.'

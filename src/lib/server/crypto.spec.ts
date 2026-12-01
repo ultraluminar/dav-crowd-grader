@@ -5,6 +5,7 @@ import {
 	generateSessionToken,
 	hashAdminPassword,
 	hashSessionToken,
+	isValidAdminPasswordHash,
 	verifyAdminPassword
 } from './crypto.js';
 
@@ -39,11 +40,21 @@ describe('server crypto primitives', () => {
 		expect(hashSessionToken(t1)).not.toBe(t1);
 	});
 
-	it('hashes and verifies admin passwords with scrypt', () => {
+	it('hashes and asynchronously verifies admin passwords with scrypt', async () => {
 		const hash = hashAdminPassword('SuperGeheim!2026');
-		expect(hash.startsWith('scrypt$')).toBe(true);
-		expect(verifyAdminPassword('SuperGeheim!2026', hash)).toBe(true);
-		expect(verifyAdminPassword('FalschesPasswort', hash)).toBe(false);
-		expect(verifyAdminPassword('SuperGeheim!2026', 'invalid-format')).toBe(false);
+		expect(isValidAdminPasswordHash(hash)).toBe(true);
+		expect(await verifyAdminPassword('SuperGeheim!2026', hash)).toBe(true);
+		expect(await verifyAdminPassword('FalschesPasswort', hash)).toBe(false);
+		expect(await verifyAdminPassword('SuperGeheim!2026', 'invalid-format')).toBe(false);
+	});
+
+	it('rejects truncated, shell-expanded, or weak scrypt hash strings', () => {
+		expect(isValidAdminPasswordHash('scrypt$')).toBe(false);
+		expect(isValidAdminPasswordHash('scrypt$$$abc$def')).toBe(false);
+		expect(isValidAdminPasswordHash(`scrypt$1024$8$1$${'a'.repeat(32)}$${'b'.repeat(128)}`)).toBe(
+			false
+		);
+		expect(isValidAdminPasswordHash(`scrypt$16384$8$1$short$${'b'.repeat(128)}`)).toBe(false);
+		expect(isValidAdminPasswordHash(`scrypt$16384$8$1$${'a'.repeat(32)}$abc`)).toBe(false);
 	});
 });

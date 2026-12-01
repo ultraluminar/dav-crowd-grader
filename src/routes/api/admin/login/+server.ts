@@ -3,22 +3,24 @@ import { getClientIp, setAdminSessionCookie } from '#lib/server/auth.js';
 import { getConfig } from '#lib/server/config.js';
 import { generateSessionToken, hashSessionToken, verifyAdminPassword } from '#lib/server/crypto.js';
 import { getRepository } from '#lib/server/db/index.js';
-import { adminLoginIpLimiter } from '#lib/server/rate-limit.js';
+import { adminLoginGlobalLimiter, adminLoginIpLimiter } from '#lib/server/rate-limit.js';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async (event) => {
 	const config = getConfig();
-	const clientIp = getClientIp(event, config.trustProxy);
+	const clientIp = getClientIp(event, config.trustProxy, config.xffDepth);
 
-	const limitCheck = adminLoginIpLimiter.check(clientIp);
-	if (!limitCheck.allowed) {
+	const ipCheck = adminLoginIpLimiter.check(clientIp);
+	const globalCheck = adminLoginGlobalLimiter.check('global');
+	if (!ipCheck.allowed || !globalCheck.allowed) {
+		const retryAfter = Math.max(ipCheck.retryAfterSeconds, globalCheck.retryAfterSeconds);
 		return json(
 			{
-				error: `Zu viele Fehlversuche. Bitte warte ${Math.ceil(limitCheck.retryAfterSeconds / 60)} Minute(n).`
+				error: `Zu viele Fehlversuche. Bitte warte ${Math.ceil(retryAfter / 60)} Minute(n).`
 			},
 			{
 				status: 429,
-				headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) }
+				headers: { 'Retry-After': String(retryAfter) }
 			}
 		);
 	}
@@ -39,8 +41,10 @@ export const POST: RequestHandler = async (event) => {
 		return json({ error: 'Bitte gib das Admin-Passwort ein.' }, { status: 400 });
 	}
 
-	if (!verifyAdminPassword(password, config.adminPasswordHash)) {
+	const valid = await verifyAdminPassword(password, config.adminPasswordHash);
+	if (!valid) {
 		adminLoginIpLimiter.record(clientIp);
+		adminLoginGlobalLimiter.record('global');
 		return json({ error: 'Ungültiges Admin-Passwort.' }, { status: 401 });
 	}
 

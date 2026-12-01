@@ -2,7 +2,7 @@ import * as privateEnv from '$app/env/private';
 import * as publicEnv from '$app/env/public';
 import { buildUiaaScale, DEFAULT_UIAA_MAX, DEFAULT_UIAA_MIN } from '#lib/shared/uiaa.js';
 import type { MemberIdMode } from '#lib/shared/member-hash.js';
-import { hashAdminPassword } from './crypto.js';
+import { hashAdminPassword, isValidAdminPasswordHash } from './crypto.js';
 
 export interface AppConfig {
 	nodeEnv: string;
@@ -25,6 +25,7 @@ export interface AppConfig {
 	sessionTtlDays: number;
 	adminSessionTtlMinutes: number;
 	trustProxy: boolean;
+	xffDepth: number;
 	imprintUrl: string | null;
 	privacyUrl: string | null;
 }
@@ -42,7 +43,11 @@ function parsePositiveInt(
 	max = 100_000
 ): number {
 	if (!raw || raw.trim() === '') return fallback;
-	const parsed = Number.parseInt(raw.trim(), 10);
+	const trimmed = raw.trim();
+	if (!/^\d+$/.test(trimmed)) {
+		throw new Error(`Ungültiger Wert für ${name}: "${raw}" (erwartet Ganzzahl ${min}..${max})`);
+	}
+	const parsed = Number.parseInt(trimmed, 10);
 	if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
 		throw new Error(`Ungültiger Wert für ${name}: "${raw}" (erwartet Ganzzahl ${min}..${max})`);
 	}
@@ -52,7 +57,10 @@ function parsePositiveInt(
 function parseOptionalLink(raw: string | undefined, name: string): string | null {
 	if (!raw || raw.trim() === '') return null;
 	const trimmed = raw.trim();
-	if (trimmed.startsWith('/')) return trimmed;
+	// Allow single-slash relative paths, but reject protocol-relative URLs like "//evil.example"
+	if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+		return trimmed;
+	}
 	try {
 		const url = new URL(trimmed);
 		if (url.protocol === 'https:' || url.protocol === 'http:') {
@@ -106,9 +114,9 @@ export function loadConfig(source: Record<string, string | undefined>): AppConfi
 				'MEMBER_PEPPER und VOTE_PEPPER müssen sich im Produktivbetrieb unterscheiden.'
 			);
 		}
-		if (!adminPasswordHash.startsWith('scrypt$')) {
+		if (!isValidAdminPasswordHash(adminPasswordHash)) {
 			throw new Error(
-				'ADMIN_PASSWORD_HASH muss im Produktivbetrieb ein gültiger scrypt-Hash sein (npm run hash-password).'
+				'ADMIN_PASSWORD_HASH muss im Produktivbetrieb ein vollständiger scrypt-Hash (scrypt$N$r$p$salt$hex) sein (npm run hash-password).'
 			);
 		}
 	} else {
@@ -118,7 +126,13 @@ export function loadConfig(source: Record<string, string | undefined>): AppConfi
 		if (isPlaceholderSecret(votePepper)) {
 			votePepper = DEV_VOTE_PEPPER;
 		}
-		if (!adminPasswordHash) {
+		if (adminPasswordHash) {
+			if (!isValidAdminPasswordHash(adminPasswordHash)) {
+				throw new Error(
+					'ADMIN_PASSWORD_HASH hat kein gültiges scrypt-Format (scrypt$N$r$p$salt$hex). Hinweis: $-Zeichen in der Shell escapen oder in einfache Anführungszeichen setzen.'
+				);
+			}
+		} else {
 			if (!devAdminHashCache) {
 				devAdminHashCache = hashAdminPassword('dav-dev-admin');
 			}
@@ -176,6 +190,7 @@ export function loadConfig(source: Record<string, string | undefined>): AppConfi
 			1440
 		),
 		trustProxy: (source.TRUST_PROXY ?? 'false').trim().toLowerCase() === 'true',
+		xffDepth: parsePositiveInt(source.XFF_DEPTH, 1, 'XFF_DEPTH', 1, 10),
 		imprintUrl: parseOptionalLink(source.IMPRINT_URL, 'IMPRINT_URL'),
 		privacyUrl: parseOptionalLink(source.PRIVACY_URL, 'PRIVACY_URL')
 	};

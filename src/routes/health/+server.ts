@@ -8,13 +8,7 @@ export const GET: RequestHandler = () => {
 		if (!repo.ping()) {
 			return json({ status: 'error' }, { status: 503 });
 		}
-		const activeCycle = repo.getActiveCycle();
-		const memberSync = repo.getMemberSyncInfo();
-		return json({
-			status: 'ok',
-			activeCycleId: activeCycle.id,
-			membersSynced: memberSync.count
-		});
+		return json({ status: 'ok' });
 	} catch {
 		return json({ status: 'error' }, { status: 503 });
 	}

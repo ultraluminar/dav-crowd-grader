@@ -42,12 +42,24 @@ export function clearAdminSessionCookie(cookies: Cookies, config: AppConfig): vo
 	});
 }
 
-export function getClientIp(event: RequestEvent, trustProxy: boolean): string {
+export function getClientIp(
+	event: RequestEvent,
+	trustProxy: boolean,
+	xffDepth: number = 1
+): string {
 	if (trustProxy) {
 		const xff = event.request.headers.get('x-forwarded-for');
 		if (xff) {
-			const first = xff.split(',')[0]?.trim();
-			if (first) return first;
+			const hops = xff
+				.split(',')
+				.map((part) => part.trim())
+				.filter((part) => part.length > 0);
+			if (hops.length > 0) {
+				// Proxies append the real peer IP on the right; take the rightmost trusted hop
+				// (matches @sveltejs/adapter-node's XFF_DEPTH semantics) to block client spoofing.
+				const index = Math.max(0, hops.length - Math.max(1, Math.floor(xffDepth)));
+				return hops[index];
+			}
 		}
 		const realIp = event.request.headers.get('x-real-ip')?.trim();
 		if (realIp) return realIp;

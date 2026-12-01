@@ -16,7 +16,10 @@
 		event.preventDefault();
 		tagError = null;
 
-		const cleaned = tagInput.trim().replace(/^#/, '');
+		const cleaned = tagInput
+			.trim()
+			.replace(/^#/, '')
+			.replace(/^0+(?=\d)/, '');
 		if (!/^[1-9]\d{0,4}$/.test(cleaned)) {
 			tagError = `Bitte gib eine gültige Schild-Nummer zwischen 1 und ${data.maxTagId} ein.`;
 			return;

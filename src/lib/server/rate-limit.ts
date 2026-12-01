@@ -127,6 +127,13 @@ export const adminLoginIpLimiter = new RateLimiter({
 	windowMs: FIFTEEN_MINUTES_MS
 });
 
+/** Soft global cap against distributed admin login brute-forcing */
+export const adminLoginGlobalLimiter = new RateLimiter({
+	maxAttempts: 20,
+	windowMs: FIFTEEN_MINUTES_MS,
+	maxEntries: 10
+});
+
 /** Max 30 vote writes per minute per active session */
 export const voteSessionLimiter = new RateLimiter({
 	maxAttempts: 30,

@@ -5,6 +5,8 @@ import { getConfig } from '../config.js';
 import { buildDefaultCycleLabel, SCHEMA_SQL } from './schema.js';
 import { CrowdGraderRepository } from './repository.js';
 
+const CURRENT_SCHEMA_VERSION = 1;
+
 export function openDatabase(dbPath: string): Database.Database {
 	if (dbPath !== ':memory:') {
 		const dir = path.dirname(dbPath);
@@ -16,7 +18,11 @@ export function openDatabase(dbPath: string): Database.Database {
 	db.pragma('foreign_keys = ON');
 	db.pragma('busy_timeout = 5000');
 
-	db.exec(SCHEMA_SQL);
+	const currentVersion = db.pragma('user_version', { simple: true }) as number;
+	if (currentVersion < CURRENT_SCHEMA_VERSION) {
+		db.exec(SCHEMA_SQL);
+		db.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`);
+	}
 
 	const activeCount = db
 		.prepare<[], { count: number }>('SELECT COUNT(*) AS count FROM cycles WHERE is_active = 1')

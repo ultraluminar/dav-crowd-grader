@@ -11,9 +11,10 @@ describe('loadConfig', () => {
 		expect(cfg.grades[cfg.grades.length - 1]).toBe('10+');
 		expect(cfg.minConfidenceVotes).toBe(3);
 		expect(cfg.memberIdMode).toBe('last_segment');
+		expect(cfg.xffDepth).toBe(1);
 	});
 
-	it('fails fast in production when required secrets are missing or identical', () => {
+	it('fails fast in production when required secrets are missing, identical, or malformed', () => {
 		const adminHash = hashAdminPassword('very-strong-password');
 		expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/MEMBER_PEPPER/);
 
@@ -25,6 +26,15 @@ describe('loadConfig', () => {
 				ADMIN_PASSWORD_HASH: adminHash
 			})
 		).toThrow(/unterscheiden/);
+
+		expect(() =>
+			loadConfig({
+				NODE_ENV: 'production',
+				MEMBER_PEPPER: 'a'.repeat(64),
+				VOTE_PEPPER: 'b'.repeat(64),
+				ADMIN_PASSWORD_HASH: 'scrypt$truncated-by-shell'
+			})
+		).toThrow(/ADMIN_PASSWORD_HASH/);
 
 		const valid = loadConfig({
 			NODE_ENV: 'production',
@@ -42,12 +52,26 @@ describe('loadConfig', () => {
 		expect(valid.privacyUrl).toBe('/datenschutz');
 	});
 
-	it('rejects javascript: URLs in footer links', () => {
+	it('rejects javascript: URLs, protocol-relative URLs, and trailing garbage in integers', () => {
 		expect(() =>
 			loadConfig({
 				NODE_ENV: 'test',
 				IMPRINT_URL: 'javascript:alert(1)'
 			})
 		).toThrow(/IMPRINT_URL/);
+
+		expect(() =>
+			loadConfig({
+				NODE_ENV: 'test',
+				PRIVACY_URL: '//evil.example/phish'
+			})
+		).toThrow(/PRIVACY_URL/);
+
+		expect(() =>
+			loadConfig({
+				NODE_ENV: 'test',
+				MAX_TAG_ID: '150abc'
+			})
+		).toThrow(/MAX_TAG_ID/);
 	});
 });

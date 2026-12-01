@@ -16,7 +16,8 @@ describe('CrowdGraderRepository (SQLite)', () => {
 		db.close();
 	});
 
-	it('seeds an active initial cycle automatically', () => {
+	it('seeds an active initial cycle and stamps schema user_version automatically', () => {
+		expect(db.pragma('user_version', { simple: true })).toBe(1);
 		const active = repo.getActiveCycle();
 		expect(active.id).toBe(1);
 		expect(active.isActive).toBe(true);

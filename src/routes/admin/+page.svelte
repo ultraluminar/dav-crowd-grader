@@ -23,6 +23,8 @@
 		DEFAULT_QR_PRESET_ID,
 		formatTagDisplayNumber,
 		getQrPreset,
+		MAX_QR_BASE_URL_LENGTH,
+		MAX_QR_PRINT_BATCH,
 		QR_PRINT_PRESETS,
 		type QrPresetId
 	} from '#lib/shared/qr.js';
@@ -92,11 +94,26 @@
 	let qrCaption = $state('');
 
 	const selectedQrPreset = $derived(getQrPreset(qrPresetId));
-	const qrStickerCount = $derived(
-		Number.isFinite(qrFrom) && Number.isFinite(qrTo) && qrTo >= qrFrom
-			? Math.min(data.maxTagId, Math.floor(qrTo)) - Math.max(1, Math.floor(qrFrom)) + 1
-			: 0
-	);
+	const qrRange = $derived.by(() => {
+		if (!Number.isFinite(qrFrom) || !Number.isFinite(qrTo)) return null;
+		const from = Math.floor(qrFrom);
+		const to = Math.floor(qrTo);
+		if (from < 1 || from > data.maxTagId || to < from || to > data.maxTagId) {
+			return null;
+		}
+		const requestedCount = to - from + 1;
+		const effectiveTo = Math.min(to, from + MAX_QR_PRINT_BATCH - 1);
+		const stickerCount = effectiveTo - from + 1;
+		return {
+			from,
+			to,
+			effectiveTo,
+			requestedCount,
+			stickerCount,
+			exceedsBatch: requestedCount > MAX_QR_PRINT_BATCH
+		};
+	});
+	const qrStickerCount = $derived(qrRange?.stickerCount ?? 0);
 	const qrPageCount = $derived(
 		qrStickerCount > 0
 			? Math.ceil(qrStickerCount / (selectedQrPreset.cols * selectedQrPreset.rows))
@@ -280,7 +297,9 @@
 	}
 
 	async function handleResetTag() {
-		if (!inspectedTag || !tagResetConfirm || tagResetBusy) return;
+		if (!inspectedTag || inspectedTag.activeVoteCount === 0 || !tagResetConfirm || tagResetBusy) {
+			return;
+		}
 		const targetTagId = inspectedTag.tagId;
 		tagResetBusy = true;
 		tagResetFeedback = null;
@@ -344,6 +363,10 @@
 				};
 				return;
 			}
+			if (inspectedTag?.tagId === tagId) {
+				inspectedTag = null;
+				tagResetConfirm = false;
+			}
 			const restored = payload.result?.restoredVoteCount ?? 0;
 			tagResetFeedback = {
 				type: 'success',
@@ -359,9 +382,10 @@
 
 	async function handleOpenQrPrint(event: SubmitEvent) {
 		event.preventDefault();
+		if (!qrRange) return;
 		const entries: Array<[string, string]> = [
-			['from', String(Math.max(1, Math.min(data.maxTagId, Math.floor(qrFrom || 1))))],
-			['to', String(Math.max(1, Math.min(data.maxTagId, Math.floor(qrTo || 1))))],
+			['from', String(qrRange.from)],
+			['to', String(qrRange.effectiveTo)],
 			['preset', qrPresetId]
 		];
 		if (qrBaseUrl.trim()) {
@@ -761,30 +785,37 @@
 						</div>
 					</div>
 
-					<label class="checkbox-row" for="single-reset-confirm">
-						<input
-							id="single-reset-confirm"
-							type="checkbox"
-							bind:checked={tagResetConfirm}
-							disabled={tagResetBusy}
-						/>
-						<span>
-							Ja, Schild {formatTagDisplayNumber(inspectedTag.tagId)} im aktuellen Zyklus auf 0 Bewertungen
-							zurücksetzen.
-						</span>
-					</label>
+					{#if inspectedTag.activeVoteCount === 0}
+						<p class="field-hint">
+							Dieses Schild hat aktuell bereits 0 Bewertungen – ein Einzel-Reset ist nicht
+							erforderlich.
+						</p>
+					{:else}
+						<label class="checkbox-row" for="single-reset-confirm">
+							<input
+								id="single-reset-confirm"
+								type="checkbox"
+								bind:checked={tagResetConfirm}
+								disabled={tagResetBusy}
+							/>
+							<span>
+								Ja, Schild {formatTagDisplayNumber(inspectedTag.tagId)} im aktuellen Zyklus auf 0 Bewertungen
+								zurücksetzen.
+							</span>
+						</label>
 
-					<button
-						id="single-reset-execute-btn"
-						type="button"
-						class="btn btn-danger"
-						disabled={!tagResetConfirm || tagResetBusy}
-						onclick={handleResetTag}
-					>
-						{tagResetBusy
-							? 'Setze zurück …'
-							: `Schild ${formatTagDisplayNumber(inspectedTag.tagId)} zurücksetzen`}
-					</button>
+						<button
+							id="single-reset-execute-btn"
+							type="button"
+							class="btn btn-danger"
+							disabled={!tagResetConfirm || tagResetBusy}
+							onclick={handleResetTag}
+						>
+							{tagResetBusy
+								? 'Setze zurück …'
+								: `Schild ${formatTagDisplayNumber(inspectedTag.tagId)} zurücksetzen`}
+						</button>
+					{/if}
 				</div>
 			{/if}
 
@@ -899,12 +930,19 @@
 								<div class="reactivate-confirm">
 									<p class="confirm-text">
 										<strong>„{cycle.label}“ wieder aktivieren?</strong>
-										{#if (activeCycleStats?.voteCount ?? 0) === 0}
+										{#if (activeCycleStats?.storedVoteCount ?? 0) === 0}
 											Der aktuell aktive, noch leere Zyklus „{data.activeCycle.label}“ (0
 											Bewertungen) wird dabei entfernt und sein Name wieder freigegeben.
+										{:else if (activeCycleStats?.voteCount ?? 0) === 0}
+											Der aktuell aktive Zyklus „{data.activeCycle.label}“ enthält noch
+											{activeCycleStats?.storedVoteCount}
+											{activeCycleStats?.storedVoteCount === 1
+												? 'archivierte Einzel-Reset-Bewertung'
+												: 'archivierte Einzel-Reset-Bewertungen'} und wird daher sicher ins Archiv verschoben.
 										{:else}
 											Der aktuell aktive Zyklus „{data.activeCycle.label}“ ({activeCycleStats?.voteCount}
-											Bewertungen) wird dabei sicher ins Archiv verschoben.
+											{activeCycleStats?.voteCount === 1 ? 'Bewertung' : 'Bewertungen'}) wird dabei
+											sicher ins Archiv verschoben.
 										{/if}
 									</p>
 									<div class="confirm-buttons">
@@ -1144,7 +1182,9 @@
 						<input
 							id="admin-qr-to"
 							type="number"
-							min={qrFrom}
+							min={Number.isFinite(qrFrom) && qrFrom >= 1
+								? Math.min(Math.floor(qrFrom), data.maxTagId)
+								: 1}
 							max={data.maxTagId}
 							class="input mono"
 							bind:value={qrTo}
@@ -1152,6 +1192,22 @@
 						/>
 					</div>
 				</div>
+
+				{#if !qrRange}
+					<p class="field-error" role="alert">
+						Bitte einen gültigen Bereich zwischen <span class="mono">#1</span> und
+						<span class="mono">#{data.maxTagId}</span> angeben (Von ≤ Bis).
+					</p>
+				{:else if qrRange.exceedsBatch}
+					<div class="banner banner-amber" role="status">
+						Pro Drucklauf werden maximal <strong>{MAX_QR_PRINT_BATCH} Sticker</strong> erzeugt. Es
+						werden zunächst die Schilder
+						<strong class="mono">
+							{formatTagDisplayNumber(qrRange.from)}–{formatTagDisplayNumber(qrRange.effectiveTo)}
+						</strong>
+						geöffnet.
+					</div>
+				{/if}
 
 				<div class="field">
 					<label for="admin-qr-preset">Druckformat (A4)</label>
@@ -1175,6 +1231,7 @@
 					<input
 						id="admin-qr-baseurl"
 						type="url"
+						maxlength={MAX_QR_BASE_URL_LENGTH}
 						class="input mono"
 						bind:value={qrBaseUrl}
 						required
@@ -1200,9 +1257,11 @@
 					id="open-qr-print-btn"
 					type="submit"
 					class="btn btn-primary btn-block"
-					disabled={qrStickerCount <= 0}
+					disabled={!qrRange}
 				>
-					Druckvorschau öffnen ({qrStickerCount} Sticker)
+					{qrStickerCount > 0
+						? `Druckvorschau öffnen (${qrStickerCount} Sticker)`
+						: 'Druckvorschau öffnen'}
 				</button>
 			</form>
 		</section>

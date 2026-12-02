@@ -23,7 +23,7 @@ describe('QR sticker generator helpers', () => {
 		);
 	});
 
-	it('validates all A4 print presets fit strictly within 210x297mm bounds', () => {
+	it('validates all A4 print presets fit strictly within 210x296.5mm safe print bounds', () => {
 		for (const preset of QR_PRINT_PRESETS) {
 			const totalWidth =
 				preset.marginLeftMm + preset.cols * preset.widthMm + (preset.cols - 1) * preset.colGapMm;
@@ -31,7 +31,7 @@ describe('QR sticker generator helpers', () => {
 				preset.marginTopMm + preset.rows * preset.heightMm + (preset.rows - 1) * preset.rowGapMm;
 
 			expect(totalWidth).toBeLessThanOrEqual(210);
-			expect(totalHeight).toBeLessThanOrEqual(297);
+			expect(totalHeight).toBeLessThanOrEqual(296.5);
 			expect(preset.qrSizeMm).toBeLessThanOrEqual(Math.min(preset.widthMm, preset.heightMm));
 		}
 

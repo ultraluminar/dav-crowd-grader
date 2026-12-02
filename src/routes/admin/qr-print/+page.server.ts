@@ -1,9 +1,12 @@
 import { redirect } from '@sveltejs/kit';
 import { getConfig } from '#lib/server/config.js';
-import { DEFAULT_QR_PRESET_ID, getQrPreset } from '#lib/shared/qr.js';
+import {
+	DEFAULT_QR_PRESET_ID,
+	getQrPreset,
+	MAX_QR_BASE_URL_LENGTH,
+	MAX_QR_PRINT_BATCH
+} from '#lib/shared/qr.js';
 import type { PageServerLoad } from './$types';
-
-const MAX_PRINT_BATCH = 250;
 
 function clampInt(raw: string | null, fallback: number, min: number, max: number): number {
 	if (!raw || !/^-?\d+$/.test(raw.trim())) return fallback;
@@ -14,6 +17,7 @@ function clampInt(raw: string | null, fallback: number, min: number, max: number
 function parseSafeBaseUrl(raw: string | null, fallback: string): string {
 	if (!raw || raw.trim() === '') return fallback;
 	const trimmed = raw.trim().replace(/\/+$/, '');
+	if (trimmed.length > MAX_QR_BASE_URL_LENGTH) return fallback;
 	try {
 		const url = new URL(trimmed);
 		if (url.protocol === 'https:' || url.protocol === 'http:') {
@@ -36,7 +40,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	const from = clampInt(url.searchParams.get('from'), 1, 1, config.maxTagId);
 	const defaultTo = Math.min(config.maxTagId, from + 24);
 	const rawTo = clampInt(url.searchParams.get('to'), defaultTo, from, config.maxTagId);
-	const to = Math.min(rawTo, from + MAX_PRINT_BATCH - 1);
+	const to = Math.min(rawTo, from + MAX_QR_PRINT_BATCH - 1);
 
 	const skip = clampInt(url.searchParams.get('skip'), 0, 0, preset.cols * preset.rows - 1);
 	const baseUrl = parseSafeBaseUrl(url.searchParams.get('baseUrl'), config.publicBaseUrl);
@@ -50,6 +54,6 @@ export const load: PageServerLoad = ({ locals, url }) => {
 		initialBaseUrl: baseUrl,
 		initialCaption: caption,
 		maxTagId: config.maxTagId,
-		maxPrintBatch: MAX_PRINT_BATCH
+		maxPrintBatch: MAX_QR_PRINT_BATCH
 	};
 };

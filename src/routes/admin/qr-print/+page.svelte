@@ -5,6 +5,7 @@
 		formatTagDisplayNumber,
 		generateQrSvgPath,
 		getQrPreset,
+		MAX_QR_BASE_URL_LENGTH,
 		paginateQrStickers,
 		QR_PRINT_PRESETS,
 		type QrPresetId
@@ -42,9 +43,18 @@
 			? Math.min(Math.max(0, perPage - 1), Math.max(0, Math.floor(skipLabels)))
 			: 0
 	);
+	const validOffsetX = $derived(
+		Number.isFinite(offsetXmm) ? Math.min(8, Math.max(-8, offsetXmm)) : 0
+	);
+	const validOffsetY = $derived(
+		Number.isFinite(offsetYmm) ? Math.min(8, Math.max(-8, offsetYmm)) : 0
+	);
 
 	const cleanBaseUrl = $derived.by(() => {
 		const trimmed = baseUrl.trim().replace(/\/+$/, '');
+		if (trimmed.length === 0 || trimmed.length > MAX_QR_BASE_URL_LENGTH) {
+			return null;
+		}
 		try {
 			const parsed = new URL(trimmed);
 			if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
@@ -61,18 +71,22 @@
 	const pages = $derived.by(() => {
 		if (!cleanBaseUrl) return [];
 		const rawPages = paginateQrStickers(validFrom, validTo, perPage, validSkip);
-		return rawPages.map((slots) =>
-			slots.map((slot) => {
-				if (slot.tagId === null) return null;
-				const url = buildTagUrl(cleanBaseUrl, slot.tagId);
-				return {
-					tagId: slot.tagId,
-					displayNumber: formatTagDisplayNumber(slot.tagId),
-					url,
-					svg: generateQrSvgPath(url, 3)
-				};
-			})
-		);
+		try {
+			return rawPages.map((slots) =>
+				slots.map((slot) => {
+					if (slot.tagId === null) return null;
+					const url = buildTagUrl(cleanBaseUrl, slot.tagId);
+					return {
+						tagId: slot.tagId,
+						displayNumber: formatTagDisplayNumber(slot.tagId),
+						url,
+						svg: generateQrSvgPath(url, 3)
+					};
+				})
+			);
+		} catch {
+			return [];
+		}
 	});
 
 	const cutPresets = QR_PRINT_PRESETS.filter((p) => p.category === 'cut');
@@ -163,6 +177,7 @@
 				<input
 					id="qr-base-url-input"
 					type="url"
+					maxlength={MAX_QR_BASE_URL_LENGTH}
 					class="input mono"
 					placeholder="https://grad.dav-beispiel.de"
 					bind:value={baseUrl}
@@ -173,7 +188,7 @@
 					</p>
 				{:else}
 					<p class="field-hint error-text">
-						Bitte eine gültige http://- oder https://-URL eingeben.
+						Bitte eine gültige http://- oder https://-URL (max. {MAX_QR_BASE_URL_LENGTH} Zeichen) eingeben.
 					</p>
 				{/if}
 			</div>
@@ -245,8 +260,8 @@
 			<section
 				class="a4-sheet"
 				style="
-					--pad-top: {Math.max(0, preset.marginTopMm + offsetYmm)}mm;
-					--pad-left: {Math.max(0, preset.marginLeftMm + offsetXmm)}mm;
+					--pad-top: {Math.max(0, preset.marginTopMm + validOffsetY)}mm;
+					--pad-left: {Math.max(0, preset.marginLeftMm + validOffsetX)}mm;
 					--col-w: {preset.widthMm}mm;
 					--row-h: {preset.heightMm}mm;
 					--cols: {preset.cols};
@@ -472,7 +487,8 @@
 
 		.a4-sheet {
 			width: 210mm;
-			height: 297mm;
+			/* 0.5mm safety margin prevents blank trailing pages from browser/driver subpixel rounding */
+			height: 296.5mm;
 			box-shadow: none;
 			border: none;
 			page-break-after: always;

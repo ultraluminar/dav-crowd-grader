@@ -46,6 +46,8 @@ export interface Cycle {
 export interface CycleWithStats extends Cycle {
 	voteCount: number;
 	ratedTagCount: number;
+	/** Total votes stored across all epochs (including individually reset epochs) for safe cycle-undo preview */
+	storedVoteCount: number;
 }
 
 export interface CycleWithDetailedStats extends CycleWithStats {
@@ -107,6 +109,7 @@ interface RawCycleRow {
 interface RawCycleStatsRow extends RawCycleRow {
 	vote_count: number;
 	rated_tag_count: number;
+	stored_vote_count: number;
 }
 
 function mapCycle(row: RawCycleRow): Cycle {
@@ -151,7 +154,8 @@ export class CrowdGraderRepository {
 					c.archived_at,
 					c.is_active,
 					COUNT(v.id) AS vote_count,
-					COUNT(DISTINCT v.tag_id) AS rated_tag_count
+					COUNT(DISTINCT v.tag_id) AS rated_tag_count,
+					(SELECT COUNT(*) FROM votes v_all WHERE v_all.cycle_id = c.id) AS stored_vote_count
 				FROM cycles c
 				LEFT JOIN votes v
 					ON v.cycle_id = c.id
@@ -168,7 +172,8 @@ export class CrowdGraderRepository {
 		return rows.map((row) => ({
 			...mapCycle(row),
 			voteCount: row.vote_count,
-			ratedTagCount: row.rated_tag_count
+			ratedTagCount: row.rated_tag_count,
+			storedVoteCount: row.stored_vote_count
 		}));
 	}
 

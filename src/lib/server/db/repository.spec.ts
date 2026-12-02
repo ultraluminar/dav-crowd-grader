@@ -210,6 +210,7 @@ describe('CrowdGraderRepository (SQLite)', () => {
 		const detailed = repo.listCyclesWithDetailedStats(grades);
 		expect(detailed).toHaveLength(1);
 		expect(detailed[0].voteCount).toBe(3);
+		expect(detailed[0].storedVoteCount).toBe(5);
 		expect(detailed[0].ratedTagCount).toBe(2);
 		expect(detailed[0].distribution.byRouteMedian.map((b) => [b.label, b.count])).toEqual([
 			['6+', 0],
@@ -220,6 +221,13 @@ describe('CrowdGraderRepository (SQLite)', () => {
 			['6+', 1],
 			['7-', 2]
 		]);
+
+		// Resetting all active tags leaves voteCount=0, while storedVoteCount remains > 0 (matching reactivateCycle)
+		repo.resetTagInActiveCycle(42);
+		repo.resetTagInActiveCycle(17);
+		const afterFullSingleReset = repo.listCyclesWithStats();
+		expect(afterFullSingleReset[0].voteCount).toBe(0);
+		expect(afterFullSingleReset[0].storedVoteCount).toBe(5);
 	});
 
 	it('purges expired member and admin sessions while keeping active ones intact', () => {

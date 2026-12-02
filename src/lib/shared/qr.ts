@@ -113,6 +113,8 @@ export const QR_PRINT_PRESETS: readonly QrPrintPreset[] = [
 ] as const;
 
 export const DEFAULT_QR_PRESET_ID: QrPresetId = 'cut-35x45';
+export const MAX_QR_PRINT_BATCH = 250;
+export const MAX_QR_BASE_URL_LENGTH = 200;
 
 export function getQrPreset(id: string | null | undefined): QrPrintPreset {
 	const match = QR_PRINT_PRESETS.find((preset) => preset.id === id);

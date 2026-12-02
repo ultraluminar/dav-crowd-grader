@@ -12,25 +12,11 @@ import { getConfig } from '#lib/server/config.js';
 import { hashSessionToken } from '#lib/server/crypto.js';
 import { getRepository } from '#lib/server/db/index.js';
 
-const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
-let lastCleanupAt = 0;
-
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const config = getConfig();
 	const repo = getRepository();
-
-	// Opportunistic expired session cleanup (at most once per hour)
-	const now = Date.now();
-	if (now - lastCleanupAt > CLEANUP_INTERVAL_MS) {
-		lastCleanupAt = now;
-		try {
-			repo.cleanupExpiredSessions();
-		} catch {
-			// Ignore transient cleanup failures
-		}
-	}
 
 	// CSRF defense-in-depth for mutating API endpoints
 	if (event.url.pathname.startsWith('/api/') && MUTATING_METHODS.has(event.request.method)) {

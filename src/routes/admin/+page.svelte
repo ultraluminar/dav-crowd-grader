@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import WallDistributionChart from '#lib/components/WallDistributionChart.svelte';
+	import type { TagResetStatus } from '#lib/server/db/repository.js';
 	import {
 		decodeCsvBytes,
 		guessMemberColumns,
@@ -16,6 +19,15 @@
 	} from '#lib/shared/cycle.js';
 	import { formatGermanDate } from '#lib/shared/format.js';
 	import { isWebCryptoAvailable } from '#lib/shared/member-hash.js';
+	import {
+		DEFAULT_QR_PRESET_ID,
+		formatTagDisplayNumber,
+		getQrPreset,
+		MAX_QR_BASE_URL_LENGTH,
+		MAX_QR_PRINT_BATCH,
+		QR_PRINT_PRESETS,
+		type QrPresetId
+	} from '#lib/shared/qr.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -26,7 +38,7 @@
 	let loginError = $state<string | null>(null);
 
 	// Admin tabs
-	let activeTab = $state<'cycles' | 'members'>('cycles');
+	let activeTab = $state<'cycles' | 'members' | 'qr'>('cycles');
 	let loggingOut = $state(false);
 
 	// Cycle reset state (prefilled with seasonal automatic label)
@@ -47,6 +59,21 @@
 			: null
 	);
 
+	// Archive stats expansion & cycle reactivation (Undo) state
+	let expandedCycleId = $state<number | null>(null);
+	let confirmReactivateId = $state<number | null>(null);
+	let reactivateBusy = $state(false);
+	let archiveFeedback = $state<{ type: 'success' | 'error'; text: string } | null>(null);
+
+	// Emergency single-tag reset state
+	let tagResetInput = $state('');
+	let tagLookupBusy = $state(false);
+	let inspectedTag = $state<TagResetStatus | null>(null);
+	let tagResetConfirm = $state(false);
+	let tagResetBusy = $state(false);
+	let tagUndoBusyId = $state<number | null>(null);
+	let tagResetFeedback = $state<{ type: 'success' | 'error'; text: string } | null>(null);
+
 	// Local CSV pre-hash state (never leaves the browser in plaintext)
 	let dragOver = $state(false);
 	let csvFileName = $state<string | null>(null);
@@ -58,6 +85,53 @@
 	let hashSummary = $state<CsvPreHashSummary | null>(null);
 	let syncBusy = $state(false);
 	let syncFeedback = $state<{ type: 'success' | 'error'; text: string } | null>(null);
+
+	// QR sticker quick-launch state
+	let qrFrom = $state(1);
+	let qrTo = $derived(Math.min(data.maxTagId, 50));
+	let qrPresetId = $state<QrPresetId>(DEFAULT_QR_PRESET_ID);
+	let qrBaseUrl = $derived(data.authenticated ? data.publicBaseUrl : '');
+	let qrCaption = $state('');
+
+	const selectedQrPreset = $derived(getQrPreset(qrPresetId));
+	const qrRange = $derived.by(() => {
+		if (!Number.isFinite(qrFrom) || !Number.isFinite(qrTo)) return null;
+		const from = Math.floor(qrFrom);
+		const to = Math.floor(qrTo);
+		if (from < 1 || from > data.maxTagId || to < from || to > data.maxTagId) {
+			return null;
+		}
+		const requestedCount = to - from + 1;
+		const effectiveTo = Math.min(to, from + MAX_QR_PRINT_BATCH - 1);
+		const stickerCount = effectiveTo - from + 1;
+		return {
+			from,
+			to,
+			effectiveTo,
+			requestedCount,
+			stickerCount,
+			exceedsBatch: requestedCount > MAX_QR_PRINT_BATCH
+		};
+	});
+	const qrStickerCount = $derived(qrRange?.stickerCount ?? 0);
+	const qrPageCount = $derived(
+		qrStickerCount > 0
+			? Math.ceil(qrStickerCount / (selectedQrPreset.cols * selectedQrPreset.rows))
+			: 0
+	);
+	const cutPresets = QR_PRINT_PRESETS.filter((p) => p.category === 'cut');
+	const labelPresets = QR_PRINT_PRESETS.filter((p) => p.category === 'label');
+
+	function parseTagNumberInput(raw: string): number | null {
+		const cleaned = raw
+			.trim()
+			.replace(/^#/, '')
+			.replace(/^0+(?=\d)/, '');
+		if (!/^[1-9]\d{0,4}$/.test(cleaned)) return null;
+		const parsed = Number.parseInt(cleaned, 10);
+		if (parsed < 1 || parsed > data.maxTagId) return null;
+		return parsed;
+	}
 
 	async function handleAdminLogin(event: SubmitEvent) {
 		event.preventDefault();
@@ -123,6 +197,7 @@
 				return;
 			}
 			cycleConfirm = false;
+			inspectedTag = null;
 			cycleFeedback = {
 				type: 'success',
 				text: `Neuer Umschraub-Zyklus „${payload.activeCycle?.label ?? ''}“ gestartet. Alle Schilder stehen wieder auf 0 Bewertungen.`
@@ -133,6 +208,197 @@
 		} finally {
 			cycleBusy = false;
 		}
+	}
+
+	async function handleReactivateCycle(cycleId: number) {
+		if (reactivateBusy) return;
+		reactivateBusy = true;
+		archiveFeedback = null;
+		try {
+			const res = await fetch(`/api/admin/cycles/${cycleId}/reactivate`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ confirm: true })
+			});
+			const payload = (await res.json().catch(() => ({}))) as {
+				error?: string;
+				reactivatedCycle?: { label: string };
+				previousCycleAction?: 'deleted_empty' | 'archived';
+				previousCycleLabel?: string;
+			};
+			if (!res.ok) {
+				if (res.status === 401) {
+					await invalidateAll();
+				}
+				archiveFeedback = {
+					type: 'error',
+					text: payload.error ?? 'Zyklus konnte nicht reaktiviert werden.'
+				};
+				return;
+			}
+
+			confirmReactivateId = null;
+			inspectedTag = null;
+			const prevNote =
+				payload.previousCycleAction === 'deleted_empty'
+					? `Der leere Zyklus „${payload.previousCycleLabel ?? ''}“ wurde entfernt und sein Name wieder freigegeben.`
+					: `Der bisherige Zyklus „${payload.previousCycleLabel ?? ''}“ wurde ins Archiv verschoben.`;
+
+			archiveFeedback = {
+				type: 'success',
+				text: `Zyklus „${payload.reactivatedCycle?.label ?? ''}“ ist wieder aktiv. ${prevNote}`
+			};
+			await invalidateAll();
+		} catch {
+			archiveFeedback = { type: 'error', text: 'Verbindung fehlgeschlagen.' };
+		} finally {
+			reactivateBusy = false;
+		}
+	}
+
+	async function handleInspectTag(event: SubmitEvent) {
+		event.preventDefault();
+		tagResetFeedback = null;
+		tagResetConfirm = false;
+		inspectedTag = null;
+
+		const tagId = parseTagNumberInput(tagResetInput);
+		if (tagId === null) {
+			tagResetFeedback = {
+				type: 'error',
+				text: `Bitte gib eine gültige Schild-Nummer zwischen 1 und ${data.maxTagId} ein.`
+			};
+			return;
+		}
+
+		tagLookupBusy = true;
+		try {
+			const res = await fetch(`/api/admin/tags/${tagId}/reset`);
+			const payload = (await res.json().catch(() => ({}))) as {
+				error?: string;
+				status?: TagResetStatus;
+			};
+			if (!res.ok) {
+				if (res.status === 401) {
+					await invalidateAll();
+				}
+				tagResetFeedback = {
+					type: 'error',
+					text: payload.error ?? 'Schild-Status konnte nicht geladen werden.'
+				};
+				return;
+			}
+			inspectedTag = payload.status ?? null;
+		} catch {
+			tagResetFeedback = { type: 'error', text: 'Verbindung fehlgeschlagen.' };
+		} finally {
+			tagLookupBusy = false;
+		}
+	}
+
+	async function handleResetTag() {
+		if (!inspectedTag || inspectedTag.activeVoteCount === 0 || !tagResetConfirm || tagResetBusy) {
+			return;
+		}
+		const targetTagId = inspectedTag.tagId;
+		tagResetBusy = true;
+		tagResetFeedback = null;
+		try {
+			const res = await fetch(`/api/admin/tags/${targetTagId}/reset`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ confirm: true })
+			});
+			const payload = (await res.json().catch(() => ({}))) as {
+				error?: string;
+				result?: { tagId: number; currentEpoch: number; archivedVoteCount: number };
+			};
+			if (!res.ok) {
+				if (res.status === 401) {
+					await invalidateAll();
+				}
+				tagResetFeedback = {
+					type: 'error',
+					text: payload.error ?? 'Einzel-Reset fehlgeschlagen.'
+				};
+				return;
+			}
+
+			inspectedTag = null;
+			tagResetConfirm = false;
+			tagResetInput = '';
+			const archived = payload.result?.archivedVoteCount ?? 0;
+			tagResetFeedback = {
+				type: 'success',
+				text: `Schild ${formatTagDisplayNumber(targetTagId)} wurde auf 0 Bewertungen zurückgesetzt (${archived} bisherige ${archived === 1 ? 'Bewertung' : 'Bewertungen'} archiviert).`
+			};
+			await invalidateAll();
+		} catch {
+			tagResetFeedback = { type: 'error', text: 'Verbindung fehlgeschlagen.' };
+		} finally {
+			tagResetBusy = false;
+		}
+	}
+
+	async function handleUndoTagReset(tagId: number) {
+		if (tagUndoBusyId !== null) return;
+		tagUndoBusyId = tagId;
+		tagResetFeedback = null;
+		try {
+			const res = await fetch(`/api/admin/tags/${tagId}/reset`, {
+				method: 'DELETE',
+				headers: { 'Content-Type': 'application/json' }
+			});
+			const payload = (await res.json().catch(() => ({}))) as {
+				error?: string;
+				result?: { restoredVoteCount: number };
+			};
+			if (!res.ok) {
+				if (res.status === 401) {
+					await invalidateAll();
+				}
+				tagResetFeedback = {
+					type: 'error',
+					text: payload.error ?? 'Einzel-Reset konnte nicht rückgängig gemacht werden.'
+				};
+				return;
+			}
+			if (inspectedTag?.tagId === tagId) {
+				inspectedTag = null;
+				tagResetConfirm = false;
+			}
+			const restored = payload.result?.restoredVoteCount ?? 0;
+			tagResetFeedback = {
+				type: 'success',
+				text: `Einzel-Reset für Schild ${formatTagDisplayNumber(tagId)} rückgängig gemacht (${restored} ${restored === 1 ? 'Bewertung' : 'Bewertungen'} wiederhergestellt).`
+			};
+			await invalidateAll();
+		} catch {
+			tagResetFeedback = { type: 'error', text: 'Verbindung fehlgeschlagen.' };
+		} finally {
+			tagUndoBusyId = null;
+		}
+	}
+
+	async function handleOpenQrPrint(event: SubmitEvent) {
+		event.preventDefault();
+		if (!qrRange) return;
+		const entries: Array<[string, string]> = [
+			['from', String(qrRange.from)],
+			['to', String(qrRange.effectiveTo)],
+			['preset', qrPresetId]
+		];
+		if (qrBaseUrl.trim()) {
+			entries.push(['baseUrl', qrBaseUrl.trim()]);
+		}
+		if (qrCaption.trim()) {
+			entries.push(['caption', qrCaption.trim()]);
+		}
+		const query = entries
+			.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+			.join('&');
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		await goto(`${resolve('/admin/qr-print')}?${query}`);
 	}
 
 	let hashRunId = 0;
@@ -261,7 +527,7 @@
 	<section class="card admin-login-card">
 		<h1 class="card-title">Admin-Verwaltung</h1>
 		<p class="card-subtitle">
-			Für Umschraub-Resets und die Aktualisierung der gehashten Mitgliederliste.
+			Für Umschraub-Resets, QR-Sticker-Druck und die Aktualisierung der gehashten Mitgliederliste.
 		</p>
 
 		<form class="stack" onsubmit={handleAdminLogin}>
@@ -322,7 +588,7 @@
 				activeTab = 'cycles';
 			}}
 		>
-			Umschrauben & Zyklen
+			Zyklen & Reset
 		</button>
 		<button
 			id="tab-members"
@@ -335,7 +601,20 @@
 				activeTab = 'members';
 			}}
 		>
-			Mitglieder-Sync ({data.memberSync.count})
+			Mitglieder ({data.memberSync.count})
+		</button>
+		<button
+			id="tab-qr"
+			type="button"
+			role="tab"
+			aria-selected={activeTab === 'qr'}
+			class="tab-btn"
+			class:active={activeTab === 'qr'}
+			onclick={() => {
+				activeTab = 'qr';
+			}}
+		>
+			QR-Sticker
 		</button>
 	</div>
 
@@ -362,6 +641,15 @@
 						<span class="kpi-label">Bewertete Schilder</span>
 					</div>
 				</div>
+
+				{#if activeCycleStats.voteCount > 0}
+					<div class="dist-divider">
+						<WallDistributionChart
+							distribution={activeCycleStats.distribution}
+							idPrefix="active-cycle"
+						/>
+					</div>
+				{/if}
 			{/if}
 		</section>
 
@@ -451,29 +739,252 @@
 			</form>
 		</section>
 
+		<section class="card stack">
+			<div>
+				<h2 class="card-title">Notfall-Einzel-Reset</h2>
+				<p class="card-subtitle">
+					Falls außerhalb einer großen Umschraubaktion eine einzelne Route getauscht wurde: setzt
+					nur dieses eine Schild auf 0 Bewertungen zurück.
+				</p>
+			</div>
+
+			<form class="tag-lookup-row" onsubmit={handleInspectTag} novalidate>
+				<div class="tag-input-wrap">
+					<span class="tag-prefix mono" aria-hidden="true">#</span>
+					<input
+						id="single-reset-tag-input"
+						type="text"
+						inputmode="numeric"
+						class="input mono tag-input"
+						placeholder="z. B. 42"
+						aria-label="Schild-Nummer für Einzel-Reset"
+						bind:value={tagResetInput}
+						disabled={tagLookupBusy || tagResetBusy}
+					/>
+				</div>
+				<button
+					id="single-reset-check-btn"
+					type="submit"
+					class="btn btn-secondary"
+					disabled={tagLookupBusy || tagResetBusy}
+				>
+					{tagLookupBusy ? 'Prüfe …' : 'Schild prüfen'}
+				</button>
+			</form>
+
+			{#if inspectedTag}
+				<div class="inspect-box stack">
+					<div class="row-between">
+						<div>
+							<strong class="mono">Schild {formatTagDisplayNumber(inspectedTag.tagId)}</strong>
+							<p class="field-hint">
+								Aktuell <strong class="mono">{inspectedTag.activeVoteCount}</strong>
+								{inspectedTag.activeVoteCount === 1 ? 'Bewertung' : 'Bewertungen'} (Reset-Stand: Epoche
+								{inspectedTag.currentEpoch})
+							</p>
+						</div>
+					</div>
+
+					{#if inspectedTag.activeVoteCount === 0}
+						<p class="field-hint">
+							Dieses Schild hat aktuell bereits 0 Bewertungen – ein Einzel-Reset ist nicht
+							erforderlich.
+						</p>
+					{:else}
+						<label class="checkbox-row" for="single-reset-confirm">
+							<input
+								id="single-reset-confirm"
+								type="checkbox"
+								bind:checked={tagResetConfirm}
+								disabled={tagResetBusy}
+							/>
+							<span>
+								Ja, Schild {formatTagDisplayNumber(inspectedTag.tagId)} im aktuellen Zyklus auf 0 Bewertungen
+								zurücksetzen.
+							</span>
+						</label>
+
+						<button
+							id="single-reset-execute-btn"
+							type="button"
+							class="btn btn-danger"
+							disabled={!tagResetConfirm || tagResetBusy}
+							onclick={handleResetTag}
+						>
+							{tagResetBusy
+								? 'Setze zurück …'
+								: `Schild ${formatTagDisplayNumber(inspectedTag.tagId)} zurücksetzen`}
+						</button>
+					{/if}
+				</div>
+			{/if}
+
+			{#if tagResetFeedback}
+				<div
+					class="banner"
+					class:banner-success={tagResetFeedback.type === 'success'}
+					class:banner-danger={tagResetFeedback.type === 'error'}
+					role="status"
+				>
+					{tagResetFeedback.text}
+				</div>
+			{/if}
+
+			{#if data.resetTags.length > 0}
+				<div class="reset-history">
+					<p class="sub-section-label">Einzeln zurückgesetzte Schilder in diesem Zyklus</p>
+					<div class="cycle-list">
+						{#each data.resetTags as item (item.tagId)}
+							<div class="cycle-item">
+								<div>
+									<strong class="mono">{formatTagDisplayNumber(item.tagId)}</strong>
+									<span class="field-hint">
+										· Epoche {item.currentEpoch} · {item.activeVoteCount} neue
+										{item.activeVoteCount === 1 ? 'Bewertung' : 'Bewertungen'}
+									</span>
+								</div>
+								{#if item.canUndo}
+									<button
+										id={`undo-tag-reset-${item.tagId}`}
+										type="button"
+										class="btn btn-ghost compact-btn"
+										disabled={tagUndoBusyId === item.tagId}
+										onclick={() => {
+											void handleUndoTagReset(item.tagId);
+										}}
+									>
+										{tagUndoBusyId === item.tagId ? 'Stelle her …' : 'Rückgängig'}
+									</button>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
+		</section>
+
 		{#if archivedCycles.length > 0}
 			<section class="card stack">
-				<h2 class="card-title">Archivierte Zyklen</h2>
+				<div>
+					<h2 class="card-title">Archivierte Zyklen</h2>
+					<p class="card-subtitle">
+						Anonyme Saison-Statistiken einsehen oder einen Zyklus bei versehentlichem Reset wieder
+						reaktivieren.
+					</p>
+				</div>
+
+				{#if archiveFeedback}
+					<div
+						class="banner"
+						class:banner-success={archiveFeedback.type === 'success'}
+						class:banner-danger={archiveFeedback.type === 'error'}
+						role="status"
+					>
+						{archiveFeedback.text}
+					</div>
+				{/if}
+
 				<div class="cycle-list">
 					{#each archivedCycles as cycle (cycle.id)}
-						<div class="cycle-item">
-							<div>
-								<strong>{cycle.label}</strong>
-								<p class="field-hint">
-									{formatGermanDate(cycle.startedAt)} – {formatGermanDate(cycle.archivedAt)}
-								</p>
+						{@const isExpanded = expandedCycleId === cycle.id}
+						{@const isConfirming = confirmReactivateId === cycle.id}
+						<div class="archive-card">
+							<div class="archive-row">
+								<div>
+									<strong>{cycle.label}</strong>
+									<p class="field-hint">
+										{formatGermanDate(cycle.startedAt)} – {formatGermanDate(cycle.archivedAt)} ·
+										<span class="mono">{cycle.voteCount} Votes</span> ·
+										<span class="mono">{cycle.ratedTagCount} Schilder</span>
+									</p>
+								</div>
+								<div class="archive-actions">
+									{#if cycle.voteCount > 0}
+										<button
+											id={`toggle-stats-${cycle.id}`}
+											type="button"
+											class="btn btn-ghost compact-btn"
+											aria-expanded={isExpanded}
+											onclick={() => {
+												expandedCycleId = isExpanded ? null : cycle.id;
+											}}
+										>
+											{isExpanded ? 'Ausblenden' : 'Statistik'}
+										</button>
+									{/if}
+									<button
+										id={`reactivate-cycle-${cycle.id}`}
+										type="button"
+										class="btn btn-secondary compact-btn"
+										onclick={() => {
+											confirmReactivateId = isConfirming ? null : cycle.id;
+											archiveFeedback = null;
+										}}
+									>
+										Wieder aktivieren
+									</button>
+								</div>
 							</div>
-							<div class="cycle-item-stats mono">
-								<span>{cycle.voteCount} Votes</span>
-								<span>·</span>
-								<span>{cycle.ratedTagCount} Schilder</span>
-							</div>
+
+							{#if isConfirming}
+								<div class="reactivate-confirm">
+									<p class="confirm-text">
+										<strong>„{cycle.label}“ wieder aktivieren?</strong>
+										{#if (activeCycleStats?.storedVoteCount ?? 0) === 0}
+											Der aktuell aktive, noch leere Zyklus „{data.activeCycle.label}“ (0
+											Bewertungen) wird dabei entfernt und sein Name wieder freigegeben.
+										{:else if (activeCycleStats?.voteCount ?? 0) === 0}
+											Der aktuell aktive Zyklus „{data.activeCycle.label}“ enthält noch
+											{activeCycleStats?.storedVoteCount}
+											{activeCycleStats?.storedVoteCount === 1
+												? 'archivierte Einzel-Reset-Bewertung'
+												: 'archivierte Einzel-Reset-Bewertungen'} und wird daher sicher ins Archiv verschoben.
+										{:else}
+											Der aktuell aktive Zyklus „{data.activeCycle.label}“ ({activeCycleStats?.voteCount}
+											{activeCycleStats?.voteCount === 1 ? 'Bewertung' : 'Bewertungen'}) wird dabei
+											sicher ins Archiv verschoben.
+										{/if}
+									</p>
+									<div class="confirm-buttons">
+										<button
+											id={`confirm-reactivate-${cycle.id}`}
+											type="button"
+											class="btn btn-primary compact-btn"
+											disabled={reactivateBusy}
+											onclick={() => {
+												void handleReactivateCycle(cycle.id);
+											}}
+										>
+											{reactivateBusy ? 'Aktiviere …' : 'Ja, wieder aktivieren'}
+										</button>
+										<button
+											type="button"
+											class="btn btn-ghost compact-btn"
+											disabled={reactivateBusy}
+											onclick={() => {
+												confirmReactivateId = null;
+											}}
+										>
+											Abbrechen
+										</button>
+									</div>
+								</div>
+							{/if}
+
+							{#if isExpanded}
+								<div class="archive-dist">
+									<WallDistributionChart
+										distribution={cycle.distribution}
+										idPrefix={`archive-${cycle.id}`}
+									/>
+								</div>
+							{/if}
 						</div>
 					{/each}
 				</div>
 			</section>
 		{/if}
-	{:else}
+	{:else if activeTab === 'members'}
 		<section class="card stack">
 			<div class="row-between">
 				<div>
@@ -633,6 +1144,127 @@
 				</div>
 			{/if}
 		</section>
+	{:else}
+		<section class="card stack">
+			<div class="row-between">
+				<div>
+					<h2 class="card-title">QR-Sticker-Generator</h2>
+					<p class="card-subtitle">
+						Erzeugt druckfertige A4-Bögen (PDF/Druck) mit QR-Code (Fehlerkorrektur H) und
+						Schild-Nummer <span class="mono">#01…#{data.maxTagId}</span>.
+					</p>
+				</div>
+				{#if qrStickerCount > 0}
+					<span class="chip chip-brand mono">
+						{qrStickerCount} Sticker · {qrPageCount}
+						{qrPageCount === 1 ? 'Seite' : 'Seiten'}
+					</span>
+				{/if}
+			</div>
+
+			<form class="stack" onsubmit={handleOpenQrPrint}>
+				<div class="column-grid">
+					<div class="field">
+						<label for="admin-qr-from">Von Schild #</label>
+						<input
+							id="admin-qr-from"
+							type="number"
+							min="1"
+							max={data.maxTagId}
+							class="input mono"
+							bind:value={qrFrom}
+							required
+						/>
+					</div>
+
+					<div class="field">
+						<label for="admin-qr-to">Bis Schild #</label>
+						<input
+							id="admin-qr-to"
+							type="number"
+							min={Number.isFinite(qrFrom) && qrFrom >= 1
+								? Math.min(Math.floor(qrFrom), data.maxTagId)
+								: 1}
+							max={data.maxTagId}
+							class="input mono"
+							bind:value={qrTo}
+							required
+						/>
+					</div>
+				</div>
+
+				{#if !qrRange}
+					<p class="field-error" role="alert">
+						Bitte einen gültigen Bereich zwischen <span class="mono">#1</span> und
+						<span class="mono">#{data.maxTagId}</span> angeben (Von ≤ Bis).
+					</p>
+				{:else if qrRange.exceedsBatch}
+					<div class="banner banner-amber" role="status">
+						Pro Drucklauf werden maximal <strong>{MAX_QR_PRINT_BATCH} Sticker</strong> erzeugt. Es
+						werden zunächst die Schilder
+						<strong class="mono">
+							{formatTagDisplayNumber(qrRange.from)}–{formatTagDisplayNumber(qrRange.effectiveTo)}
+						</strong>
+						geöffnet.
+					</div>
+				{/if}
+
+				<div class="field">
+					<label for="admin-qr-preset">Druckformat (A4)</label>
+					<select id="admin-qr-preset" class="select" bind:value={qrPresetId}>
+						<optgroup label="Selbst-Zuschnitt & Laminieren">
+							{#each cutPresets as p (p.id)}
+								<option value={p.id}>{p.name}</option>
+							{/each}
+						</optgroup>
+						<optgroup label="A4-Klebeetiketten-Bögen">
+							{#each labelPresets as p (p.id)}
+								<option value={p.id}>{p.name}</option>
+							{/each}
+						</optgroup>
+					</select>
+					<p class="field-hint">{selectedQrPreset.description}</p>
+				</div>
+
+				<div class="field">
+					<label for="admin-qr-baseurl">Basis-URL</label>
+					<input
+						id="admin-qr-baseurl"
+						type="url"
+						maxlength={MAX_QR_BASE_URL_LENGTH}
+						class="input mono"
+						bind:value={qrBaseUrl}
+						required
+					/>
+					<p class="field-hint">
+						Möglichst kurze Domain verwenden – weniger QR-Pixel scannen bei Hallenlicht schneller.
+					</p>
+				</div>
+
+				<div class="field">
+					<label for="admin-qr-caption">Zusatzzeile auf Sticker (optional)</label>
+					<input
+						id="admin-qr-caption"
+						type="text"
+						maxlength="32"
+						class="input"
+						placeholder="z. B. Route bewerten (leer = maximale Lesbarkeit)"
+						bind:value={qrCaption}
+					/>
+				</div>
+
+				<button
+					id="open-qr-print-btn"
+					type="submit"
+					class="btn btn-primary btn-block"
+					disabled={!qrRange}
+				>
+					{qrStickerCount > 0
+						? `Druckvorschau öffnen (${qrStickerCount} Sticker)`
+						: 'Druckvorschau öffnen'}
+				</button>
+			</form>
+		</section>
 	{/if}
 {/if}
 
@@ -665,8 +1297,8 @@
 
 	.tab-bar {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.4rem;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0.35rem;
 		padding: 0.3rem;
 		background: var(--bg-subtle);
 		border: 1px solid var(--border-subtle);
@@ -675,12 +1307,13 @@
 
 	.tab-btn {
 		min-height: 44px;
+		padding: 0.35rem 0.4rem;
 		border: none;
 		border-radius: calc(var(--radius-md) - 4px);
 		background: transparent;
 		color: var(--text-secondary);
 		font-weight: 600;
-		font-size: 0.92rem;
+		font-size: 0.88rem;
 		cursor: pointer;
 		transition:
 			background-color 140ms ease,
@@ -728,6 +1361,11 @@
 		color: var(--text-secondary);
 	}
 
+	.dist-divider {
+		padding-top: 0.85rem;
+		border-top: 1px solid var(--border-subtle);
+	}
+
 	.checkbox-row {
 		display: flex;
 		align-items: flex-start;
@@ -745,10 +1383,58 @@
 		accent-color: var(--brand);
 	}
 
+	.tag-lookup-row {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 0.6rem;
+	}
+
+	.tag-input-wrap {
+		position: relative;
+		display: flex;
+		align-items: center;
+	}
+
+	.tag-prefix {
+		position: absolute;
+		left: 0.9rem;
+		font-size: 1.05rem;
+		font-weight: 700;
+		color: var(--text-muted);
+		pointer-events: none;
+	}
+
+	.tag-input {
+		padding-left: 1.9rem;
+		font-weight: 700;
+	}
+
+	.inspect-box {
+		padding: 0.9rem 1rem;
+		border-radius: var(--radius-md);
+		background: var(--bg-subtle);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.reset-history {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.sub-section-label {
+		margin: 0;
+		font-size: 0.82rem;
+		font-weight: 700;
+		color: var(--text-secondary);
+	}
+
 	.cycle-list {
 		display: flex;
 		flex-direction: column;
-		gap: 0.55rem;
+		gap: 0.6rem;
 	}
 
 	.cycle-item {
@@ -757,17 +1443,71 @@
 		justify-content: space-between;
 		gap: 0.75rem;
 		flex-wrap: wrap;
-		padding: 0.75rem 0.9rem;
+		padding: 0.7rem 0.9rem;
 		border-radius: var(--radius-md);
 		background: var(--bg-subtle);
 		border: 1px solid var(--border-subtle);
 	}
 
-	.cycle-item-stats {
+	.archive-card {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		padding: 0.85rem 0.95rem;
+		border-radius: var(--radius-md);
+		background: var(--bg-subtle);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.archive-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		flex-wrap: wrap;
+	}
+
+	.archive-actions {
 		display: inline-flex;
+		align-items: center;
 		gap: 0.4rem;
-		font-size: 0.85rem;
+		flex-wrap: wrap;
+	}
+
+	.compact-btn {
+		min-height: 36px;
+		padding: 0.35rem 0.75rem;
+		font-size: 0.84rem;
+	}
+
+	.reactivate-confirm {
+		padding: 0.8rem 0.9rem;
+		border-radius: var(--radius-sm);
+		background: var(--bg-surface);
+		border: 1px solid var(--border-strong);
+		display: flex;
+		flex-direction: column;
+		gap: 0.65rem;
+	}
+
+	.confirm-text {
+		margin: 0;
+		font-size: 0.88rem;
+		line-height: 1.45;
 		color: var(--text-secondary);
+	}
+
+	.confirm-buttons {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+	}
+
+	.archive-dist {
+		padding-top: 0.7rem;
+		border-top: 1px solid var(--border-subtle);
+		--wall-track-bg: var(--bg-surface);
 	}
 
 	.dropzone {

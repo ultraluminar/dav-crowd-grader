@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { suggestUniqueCycleLabel } from '#lib/shared/cycle.js';
 import { getConfig } from '../config.js';
 import { buildDefaultCycleLabel, SCHEMA_SQL } from './schema.js';
+import { ensureSessionCleanupStarted, stopSessionCleanupForTests } from './cleanup.js';
 import { CrowdGraderRepository } from './repository.js';
 
 const CURRENT_SCHEMA_VERSION = 2;
@@ -79,11 +80,15 @@ export function getRepository(): CrowdGraderRepository {
 		const config = getConfig();
 		dbInstance = openDatabase(config.databasePath);
 		repoInstance = new CrowdGraderRepository(dbInstance);
+		if (config.nodeEnv !== 'test') {
+			ensureSessionCleanupStarted(repoInstance);
+		}
 	}
 	return repoInstance;
 }
 
 export function closeDatabaseForTests(): void {
+	stopSessionCleanupForTests();
 	if (dbInstance) {
 		dbInstance.close();
 		dbInstance = null;

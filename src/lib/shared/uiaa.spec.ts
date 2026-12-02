@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildUiaaScale,
 	computeGradeStats,
+	computeWallGradeDistribution,
 	formatGradeStatistic,
 	isValidGradeIndex
 } from './uiaa.js';
@@ -115,5 +116,37 @@ describe('UIAA scale & statistics', () => {
 		expect(stats.distribution.find((b) => b.label === '6+')?.barWidthPercent).toBe(100);
 		expect(stats.distribution.find((b) => b.label === '6')?.barWidthPercent).toBe(33);
 		expect(stats.distribution.find((b) => b.label === '6-')?.barWidthPercent).toBe(0);
+	});
+
+	it('computes wall grade distribution by route median (incl. split midpoints) and by raw votes', () => {
+		const grades = buildUiaaScale();
+		// Route A: [9, 10, 10] -> median 6+ (10)
+		// Route B: [10, 11]    -> median 6+/7- (10.5)
+		// Route C: [11, 11, 12] -> median 7- (11)
+		// Route D: [11]         -> median 7- (11)
+		const wall = computeWallGradeDistribution([[9, 10, 10], [10, 11], [11, 11, 12], [11]], grades);
+
+		expect(wall.ratedTagCount).toBe(4);
+		expect(wall.totalVotes).toBe(9);
+
+		expect(wall.byRouteMedian.map((b) => [b.label, b.count])).toEqual([
+			['6+', 1],
+			['6+/7-', 1],
+			['7-', 2]
+		]);
+		expect(wall.byRouteMedian.find((b) => b.label === '6+/7-')?.isSplitMidpoint).toBe(true);
+		expect(wall.byRouteMedian.find((b) => b.label === '7-')?.barWidthPercent).toBe(100);
+
+		expect(wall.byRawVotes.map((b) => [b.label, b.count])).toEqual([
+			['6', 1],
+			['6+', 3],
+			['7-', 4],
+			['7', 1]
+		]);
+
+		const empty = computeWallGradeDistribution([], grades);
+		expect(empty.ratedTagCount).toBe(0);
+		expect(empty.byRouteMedian).toEqual([]);
+		expect(empty.byRawVotes).toEqual([]);
 	});
 });

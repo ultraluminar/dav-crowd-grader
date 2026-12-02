@@ -201,3 +201,153 @@ export function computeGradeStats(
 		distribution
 	};
 }
+
+export interface WallDistributionBucket {
+	/** Continuous numeric position on the UIAA scale (integer or k + 0.5 for split medians) */
+	sortKey: number;
+	label: string;
+	count: number;
+	percentage: number;
+	barWidthPercent: number;
+	isSplitMidpoint: boolean;
+}
+
+export interface WallGradeDistribution {
+	totalVotes: number;
+	ratedTagCount: number;
+	byRouteMedian: WallDistributionBucket[];
+	byRawVotes: WallDistributionBucket[];
+}
+
+function finalizeWallBuckets(
+	entries: Array<{ sortKey: number; label: string; count: number; isSplitMidpoint: boolean }>,
+	total: number
+): WallDistributionBucket[] {
+	if (total === 0 || entries.length === 0) return [];
+	let maxCount = 1;
+	for (const entry of entries) {
+		if (entry.count > maxCount) maxCount = entry.count;
+	}
+
+	return entries.map((entry) => ({
+		...entry,
+		percentage: Math.round((entry.count / total) * 100),
+		barWidthPercent: entry.count === 0 ? 0 : Math.round((entry.count / maxCount) * 100)
+	}));
+}
+
+/**
+ * Computes both wall-level grade distributions for a climbing cycle:
+ * 1. `byRouteMedian`: counts rated routes by their median grade (inserting split midpoints like 6+/7- in order).
+ * 2. `byRawVotes`: counts all individual submitted votes across the wall.
+ */
+export function computeWallGradeDistribution(
+	votesPerTag: readonly (readonly number[])[],
+	grades: readonly string[]
+): WallGradeDistribution {
+	const rawVoteCounts = new Map<number, number>();
+	const routeMedianCounts = new Map<number, { label: string; count: number; isSplit: boolean }>();
+
+	let totalVotes = 0;
+	let ratedTagCount = 0;
+	let minRawIdx = Infinity;
+	let maxRawIdx = -Infinity;
+	let minMedianIdx = Infinity;
+	let maxMedianIdx = -Infinity;
+
+	for (const rawList of votesPerTag) {
+		const valid = rawList.filter((idx) => isValidGradeIndex(idx, grades)).sort((a, b) => a - b);
+		if (valid.length === 0) continue;
+
+		ratedTagCount++;
+		totalVotes += valid.length;
+
+		for (const idx of valid) {
+			rawVoteCounts.set(idx, (rawVoteCounts.get(idx) ?? 0) + 1);
+			if (idx < minRawIdx) minRawIdx = idx;
+			if (idx > maxRawIdx) maxRawIdx = idx;
+		}
+
+		const mid = Math.floor(valid.length / 2);
+		const medianNumeric = valid.length % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+		const formatted = formatGradeStatistic(medianNumeric, grades);
+		const isSplit = !Number.isInteger(medianNumeric);
+
+		const floorIdx = Math.floor(medianNumeric);
+		const ceilIdx = Math.ceil(medianNumeric);
+		if (floorIdx < minMedianIdx) minMedianIdx = floorIdx;
+		if (ceilIdx > maxMedianIdx) maxMedianIdx = ceilIdx;
+
+		const existing = routeMedianCounts.get(medianNumeric);
+		if (existing) {
+			existing.count += 1;
+		} else {
+			routeMedianCounts.set(medianNumeric, {
+				label: formatted.label,
+				count: 1,
+				isSplit
+			});
+		}
+	}
+
+	if (ratedTagCount === 0) {
+		return {
+			totalVotes: 0,
+			ratedTagCount: 0,
+			byRouteMedian: [],
+			byRawVotes: []
+		};
+	}
+
+	// Build raw-votes histogram across minRawIdx..maxRawIdx
+	const rawEntries: Array<{
+		sortKey: number;
+		label: string;
+		count: number;
+		isSplitMidpoint: boolean;
+	}> = [];
+	for (let idx = minRawIdx; idx <= maxRawIdx; idx++) {
+		rawEntries.push({
+			sortKey: idx,
+			label: grades[idx],
+			count: rawVoteCounts.get(idx) ?? 0,
+			isSplitMidpoint: false
+		});
+	}
+
+	// Build route-median histogram across minMedianIdx..maxMedianIdx,
+	// inserting any actually occurring split midpoints (k + 0.5) right between k and k + 1.
+	const routeEntries: Array<{
+		sortKey: number;
+		label: string;
+		count: number;
+		isSplitMidpoint: boolean;
+	}> = [];
+	for (let idx = minMedianIdx; idx <= maxMedianIdx; idx++) {
+		const exactBucket = routeMedianCounts.get(idx);
+		routeEntries.push({
+			sortKey: idx,
+			label: grades[idx],
+			count: exactBucket?.count ?? 0,
+			isSplitMidpoint: false
+		});
+
+		const splitKey = idx + 0.5;
+		const splitBucket = routeMedianCounts.get(splitKey);
+		if (splitBucket) {
+			routeEntries.push({
+				sortKey: splitKey,
+				label: splitBucket.label,
+				count: splitBucket.count,
+				isSplitMidpoint: true
+			});
+		}
+	}
+
+	return {
+		totalVotes,
+		ratedTagCount,
+		byRouteMedian: finalizeWallBuckets(routeEntries, ratedTagCount),
+		byRawVotes: finalizeWallBuckets(rawEntries, totalVotes)
+	};
+}

@@ -10,18 +10,54 @@
 	let { grades, currentGradeIndex, busy, onSave, onDelete }: Props = $props();
 
 	let selectedIndex = $derived(currentGradeIndex);
+	let gridEl: HTMLDivElement | undefined;
 
 	const hasSelection = $derived(selectedIndex !== null);
 	const isUnchanged = $derived(selectedIndex === currentGradeIndex);
+	const focusableIndex = $derived(selectedIndex ?? 0);
 
 	async function handleSave() {
 		if (selectedIndex === null || busy) return;
 		await onSave(selectedIndex);
 	}
+
+	function handleRadioKeydown(event: KeyboardEvent, index: number) {
+		if (busy || grades.length === 0) return;
+
+		let nextIndex: number;
+		switch (event.key) {
+			case 'ArrowRight':
+			case 'ArrowDown':
+				nextIndex = (index + 1) % grades.length;
+				break;
+			case 'ArrowLeft':
+			case 'ArrowUp':
+				nextIndex = (index - 1 + grades.length) % grades.length;
+				break;
+			case 'Home':
+				nextIndex = 0;
+				break;
+			case 'End':
+				nextIndex = grades.length - 1;
+				break;
+			default:
+				return;
+		}
+
+		event.preventDefault();
+		selectedIndex = nextIndex;
+		const nextBtn = gridEl?.querySelector<HTMLButtonElement>(`#grade-btn-${nextIndex}`);
+		nextBtn?.focus();
+	}
 </script>
 
 <div class="picker-wrap">
-	<div class="grade-grid" role="radiogroup" aria-label="UIAA-Schwierigkeitsgrad auswählen">
+	<div
+		bind:this={gridEl}
+		class="grade-grid"
+		role="radiogroup"
+		aria-label="UIAA-Schwierigkeitsgrad auswählen"
+	>
 		{#each grades as label, index (label)}
 			{@const isSelected = selectedIndex === index}
 			{@const isSaved = currentGradeIndex === index}
@@ -30,6 +66,7 @@
 				type="button"
 				role="radio"
 				aria-checked={isSelected}
+				tabindex={index === focusableIndex ? 0 : -1}
 				class="grade-chip mono"
 				class:selected={isSelected}
 				class:saved={isSaved && !isSelected}
@@ -37,6 +74,7 @@
 				onclick={() => {
 					selectedIndex = index;
 				}}
+				onkeydown={(event) => handleRadioKeydown(event, index)}
 			>
 				{label}
 			</button>

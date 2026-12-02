@@ -12,17 +12,19 @@
 <div class="histogram" role="list" aria-label="Verteilung der abgegebenen Bewertungen">
 	{#each distribution as bucket (bucket.index)}
 		{@const isMine = userGradeIndex === bucket.index}
+		{@const voteWord = bucket.count === 1 ? 'Bewertung' : 'Bewertungen'}
 		<div
 			class="hist-row"
 			class:is-mine={isMine}
 			class:is-empty={bucket.count === 0}
 			role="listitem"
+			aria-label={`Grad ${bucket.label}: ${bucket.count} ${voteWord}${isMine ? ' (Deine Bewertung)' : ''}`}
 		>
-			<span class="hist-grade mono">{bucket.label}</span>
+			<span class="hist-grade mono" aria-hidden="true">{bucket.label}</span>
 			<div class="hist-track" aria-hidden="true">
 				<div class="hist-bar" class:is-mine={isMine} style="width: {bucket.barWidthPercent}%"></div>
 			</div>
-			<span class="hist-count mono">
+			<span class="hist-count mono" aria-hidden="true">
 				{bucket.count}
 				{#if isMine}
 					<span class="mine-tag" title="Deine Bewertung">Du</span>

@@ -1,10 +1,16 @@
 <script lang="ts">
 	import '../app.css';
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import favicon from '#lib/assets/favicon.svg';
+	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
+
+	onMount(() => {
+		document.documentElement.dataset.hydrated = 'true';
+	});
 </script>
 
 <svelte:head>
@@ -12,6 +18,8 @@
 </svelte:head>
 
 <div class="app-shell">
+	<a href="#main-content" class="skip-link">Direkt zum Inhalt</a>
+
 	<header class="app-header">
 		<div class="app-header-inner">
 			<a href={resolve('/')} class="brand-link">
@@ -22,11 +30,12 @@
 				{#if data.isMemberLoggedIn}
 					<span class="chip chip-brand">Mitglied</span>
 				{/if}
+				<ThemeToggle />
 			</div>
 		</div>
 	</header>
 
-	<main class="app-main">
+	<main id="main-content" class="app-main" tabindex="-1">
 		{@render children()}
 	</main>
 

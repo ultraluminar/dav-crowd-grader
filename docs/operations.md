@@ -17,15 +17,18 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      - NODE_ENV=production
+      - DATABASE_PATH=/data/crowd-grader.sqlite
+      - TRUST_PROXY=true
+      - PROTOCOL_HEADER=x-forwarded-proto
+      - HOST_HEADER=x-forwarded-host
+      - ADDRESS_HEADER=x-forwarded-for
+      - BODY_SIZE_LIMIT=10M
     volumes:
       - grader-data:/data
     expose:
       - "3000"
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
 
   caddy:
     image: caddy:2-alpine
@@ -45,6 +48,8 @@ volumes:
   caddy-data:
   caddy-config:
 ```
+
+> Der Container bringt bereits einen integrierten `HEALTHCHECK` gegen `/health` mit (`Dockerfile`), sodass im Compose-File kein separates `wget`-Kommando nötig ist.
 
 ### Beispiel `Caddyfile`
 
@@ -80,8 +85,8 @@ docker exec crowd-grader sqlite3 /data/crowd-grader.sqlite \
 
 1. **Secrets generieren:**
    * Zwei zufällige 32-Byte-Hex-Strings für `MEMBER_PEPPER` und `VOTE_PEPPER` erzeugen (`openssl rand -hex 32`).
-   * Starkes Admin-Passwort wählen und Hash für `ADMIN_PASSWORD_HASH` erzeugen.
-2. **Konfiguration ausfüllen:** `.env` mit `PUBLIC_BASE_URL`, `SECTION_NAME`, `MAX_TAG_ID`, `IMPRINT_URL`, `PRIVACY_URL` befüllen und Container starten.
+   * Starkes Admin-Passwort wählen und Hash für `ADMIN_PASSWORD_HASH` erzeugen (`docker run --rm -it ghcr.io/ultraluminar/dav-crowd-grader:latest npm run hash-password` oder lokal `npm run hash-password`).
+2. **Konfiguration ausfüllen:** `.env` mit `PUBLIC_BASE_URL`, `SECTION_NAME`, `MAX_TAG_ID`, `IMPRINT_URL`, `PRIVACY_URL` befüllen und Container starten (`docker compose up -d`).
 3. **Ersten Mitglieder-Sync durchführen:** Unter `/admin` anmelden und den CSV-Export aus der Vereinsverwaltung per Drag & Drop einspielen (siehe Abschnitt 3.3).
 4. **QR-Sticker drucken & kleben:**
    * Im Admin-Tab **QR-Sticker-Generator** den benötigten Bereich eingeben (z. B. `1` bis `120`).

@@ -9,5 +9,7 @@ bun.lockb
 /static/
 /build/
 /.svelte-kit/
+/playwright-report/
+/test-results/
 /docs/
 README.md

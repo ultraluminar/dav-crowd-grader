@@ -37,7 +37,7 @@ export default defineConfig(
 		}
 	},
 	{
-		files: ['scripts/**/*.mjs'],
+		files: ['scripts/**/*.mjs', 'e2e/**/*.mjs', 'static/**/*.js'],
 		...ts.configs.disableTypeChecked
 	},
 	{

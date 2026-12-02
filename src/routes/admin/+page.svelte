@@ -38,8 +38,24 @@
 	let loginError = $state<string | null>(null);
 
 	// Admin tabs
-	let activeTab = $state<'cycles' | 'members' | 'qr'>('cycles');
+	const ADMIN_TABS = ['cycles', 'members', 'qr'] as const;
+	let activeTab = $state<(typeof ADMIN_TABS)[number]>('cycles');
 	let loggingOut = $state(false);
+
+	function handleTabKeydown(event: KeyboardEvent, index: number) {
+		let nextIndex: number;
+		if (event.key === 'ArrowRight') nextIndex = (index + 1) % ADMIN_TABS.length;
+		else if (event.key === 'ArrowLeft')
+			nextIndex = (index - 1 + ADMIN_TABS.length) % ADMIN_TABS.length;
+		else if (event.key === 'Home') nextIndex = 0;
+		else if (event.key === 'End') nextIndex = ADMIN_TABS.length - 1;
+		else return;
+
+		event.preventDefault();
+		const nextTab = ADMIN_TABS[nextIndex];
+		activeTab = nextTab;
+		document.getElementById(`tab-${nextTab}`)?.focus();
+	}
 
 	// Cycle reset state (prefilled with seasonal automatic label)
 	let cycleLabel = $derived(data.authenticated ? data.defaultCycleLabel : '');
@@ -582,11 +598,14 @@
 			type="button"
 			role="tab"
 			aria-selected={activeTab === 'cycles'}
+			aria-controls="panel-cycles"
+			tabindex={activeTab === 'cycles' ? 0 : -1}
 			class="tab-btn"
 			class:active={activeTab === 'cycles'}
 			onclick={() => {
 				activeTab = 'cycles';
 			}}
+			onkeydown={(e) => handleTabKeydown(e, 0)}
 		>
 			Zyklen & Reset
 		</button>
@@ -595,11 +614,14 @@
 			type="button"
 			role="tab"
 			aria-selected={activeTab === 'members'}
+			aria-controls="panel-members"
+			tabindex={activeTab === 'members' ? 0 : -1}
 			class="tab-btn"
 			class:active={activeTab === 'members'}
 			onclick={() => {
 				activeTab = 'members';
 			}}
+			onkeydown={(e) => handleTabKeydown(e, 1)}
 		>
 			Mitglieder ({data.memberSync.count})
 		</button>
@@ -608,663 +630,674 @@
 			type="button"
 			role="tab"
 			aria-selected={activeTab === 'qr'}
+			aria-controls="panel-qr"
+			tabindex={activeTab === 'qr' ? 0 : -1}
 			class="tab-btn"
 			class:active={activeTab === 'qr'}
 			onclick={() => {
 				activeTab = 'qr';
 			}}
+			onkeydown={(e) => handleTabKeydown(e, 2)}
 		>
 			QR-Sticker
 		</button>
 	</div>
 
 	{#if activeTab === 'cycles'}
-		<section class="card stack">
-			<div class="row-between">
-				<div>
-					<h2 class="card-title">Aktiver Zyklus: {data.activeCycle.label}</h2>
-					<p class="card-subtitle">
-						Gestartet am {formatGermanDate(data.activeCycle.startedAt, true)}
-					</p>
-				</div>
-				<span class="chip chip-brand">Aktiv</span>
-			</div>
-
-			{#if activeCycleStats}
-				<div class="kpi-row">
-					<div class="kpi-box">
-						<span class="kpi-num mono">{activeCycleStats.voteCount}</span>
-						<span class="kpi-label">Bewertungen gesamt</span>
-					</div>
-					<div class="kpi-box">
-						<span class="kpi-num mono">{activeCycleStats.ratedTagCount}</span>
-						<span class="kpi-label">Bewertete Schilder</span>
-					</div>
-				</div>
-
-				{#if activeCycleStats.voteCount > 0}
-					<div class="dist-divider">
-						<WallDistributionChart
-							distribution={activeCycleStats.distribution}
-							idPrefix="active-cycle"
-						/>
-					</div>
-				{/if}
-			{/if}
-		</section>
-
-		<section class="card stack">
-			<div>
-				<h2 class="card-title">Neuen Umschraub-Zyklus starten</h2>
-				<p class="card-subtitle">
-					Archiviert den aktuellen Zyklus und setzt alle QR-Schilder sauber auf 0 Bewertungen
-					zurück.
-				</p>
-			</div>
-
-			<form class="stack" onsubmit={handleStartCycle} novalidate>
-				<div class="field">
-					<label for="cycle-label-input">Bezeichnung</label>
-					<input
-						id="cycle-label-input"
-						type="text"
-						class="input"
-						class:input-invalid={hasCycleLabelCollision || isCycleLabelEmpty}
-						maxlength={MAX_CYCLE_LABEL_LENGTH}
-						aria-invalid={hasCycleLabelCollision || isCycleLabelEmpty}
-						aria-describedby="cycle-label-status"
-						bind:value={cycleLabel}
-						disabled={cycleBusy}
-						required
-					/>
-					{#if hasCycleLabelCollision}
-						<p id="cycle-label-status" class="field-error" role="alert">
-							Ein Zyklus mit dem Namen „{normalizedCycleLabel}“ existiert bereits. Der Name muss
-							eindeutig sein.
-							{#if suggestedCycleLabel}
-								<button
-									type="button"
-									class="suggestion-btn"
-									onclick={() => {
-										cycleLabel = suggestedCycleLabel;
-									}}
-								>
-									„{suggestedCycleLabel}“ übernehmen
-								</button>
-							{/if}
+		<div id="panel-cycles" class="stack" role="tabpanel" aria-labelledby="tab-cycles">
+			<section class="card stack">
+				<div class="row-between">
+					<div>
+						<h2 class="card-title">Aktiver Zyklus: {data.activeCycle.label}</h2>
+						<p class="card-subtitle">
+							Gestartet am {formatGermanDate(data.activeCycle.startedAt, true)}
 						</p>
-					{:else if isCycleLabelEmpty}
-						<p id="cycle-label-status" class="field-error" role="alert">
-							Bitte gib eine eindeutige Bezeichnung für den Umschraub-Zyklus ein.
-						</p>
-					{:else}
-						<p id="cycle-label-status" class="field-hint">
-							Automatisch nach Jahreszeit vorausgefüllt – bei Bedarf frei anpassbar.
-						</p>
-					{/if}
-				</div>
-
-				<label class="checkbox-row" for="cycle-confirm-checkbox">
-					<input
-						id="cycle-confirm-checkbox"
-						type="checkbox"
-						bind:checked={cycleConfirm}
-						disabled={cycleBusy}
-					/>
-					<span>
-						Ja, der aktuelle Zyklus soll archiviert werden und alle Routen starten bei 0
-						Bewertungen.
-					</span>
-				</label>
-
-				{#if cycleFeedback}
-					<div
-						class="banner"
-						class:banner-success={cycleFeedback.type === 'success'}
-						class:banner-danger={cycleFeedback.type === 'error'}
-						role="status"
-					>
-						{cycleFeedback.text}
 					</div>
-				{/if}
-
-				<button
-					id="start-cycle-btn"
-					type="submit"
-					class="btn btn-primary"
-					disabled={!cycleConfirm || cycleBusy || isCycleLabelEmpty || hasCycleLabelCollision}
-				>
-					{cycleBusy ? 'Starte neuen Zyklus …' : 'Neuen Umschraub-Zyklus starten'}
-				</button>
-			</form>
-		</section>
-
-		<section class="card stack">
-			<div>
-				<h2 class="card-title">Notfall-Einzel-Reset</h2>
-				<p class="card-subtitle">
-					Falls außerhalb einer großen Umschraubaktion eine einzelne Route getauscht wurde: setzt
-					nur dieses eine Schild auf 0 Bewertungen zurück.
-				</p>
-			</div>
-
-			<form class="tag-lookup-row" onsubmit={handleInspectTag} novalidate>
-				<div class="tag-input-wrap">
-					<span class="tag-prefix mono" aria-hidden="true">#</span>
-					<input
-						id="single-reset-tag-input"
-						type="text"
-						inputmode="numeric"
-						class="input mono tag-input"
-						placeholder="z. B. 42"
-						aria-label="Schild-Nummer für Einzel-Reset"
-						bind:value={tagResetInput}
-						disabled={tagLookupBusy || tagResetBusy}
-					/>
+					<span class="chip chip-brand">Aktiv</span>
 				</div>
-				<button
-					id="single-reset-check-btn"
-					type="submit"
-					class="btn btn-secondary"
-					disabled={tagLookupBusy || tagResetBusy}
-				>
-					{tagLookupBusy ? 'Prüfe …' : 'Schild prüfen'}
-				</button>
-			</form>
 
-			{#if inspectedTag}
-				<div class="inspect-box stack">
-					<div class="row-between">
-						<div>
-							<strong class="mono">Schild {formatTagDisplayNumber(inspectedTag.tagId)}</strong>
-							<p class="field-hint">
-								Aktuell <strong class="mono">{inspectedTag.activeVoteCount}</strong>
-								{inspectedTag.activeVoteCount === 1 ? 'Bewertung' : 'Bewertungen'} (Reset-Stand: Epoche
-								{inspectedTag.currentEpoch})
-							</p>
+				{#if activeCycleStats}
+					<div class="kpi-row">
+						<div class="kpi-box">
+							<span class="kpi-num mono">{activeCycleStats.voteCount}</span>
+							<span class="kpi-label">Bewertungen gesamt</span>
+						</div>
+						<div class="kpi-box">
+							<span class="kpi-num mono">{activeCycleStats.ratedTagCount}</span>
+							<span class="kpi-label">Bewertete Schilder</span>
 						</div>
 					</div>
 
-					{#if inspectedTag.activeVoteCount === 0}
-						<p class="field-hint">
-							Dieses Schild hat aktuell bereits 0 Bewertungen – ein Einzel-Reset ist nicht
-							erforderlich.
-						</p>
-					{:else}
-						<label class="checkbox-row" for="single-reset-confirm">
-							<input
-								id="single-reset-confirm"
-								type="checkbox"
-								bind:checked={tagResetConfirm}
-								disabled={tagResetBusy}
+					{#if activeCycleStats.voteCount > 0}
+						<div class="dist-divider">
+							<WallDistributionChart
+								distribution={activeCycleStats.distribution}
+								idPrefix="active-cycle"
 							/>
-							<span>
-								Ja, Schild {formatTagDisplayNumber(inspectedTag.tagId)} im aktuellen Zyklus auf 0 Bewertungen
-								zurücksetzen.
-							</span>
-						</label>
-
-						<button
-							id="single-reset-execute-btn"
-							type="button"
-							class="btn btn-danger"
-							disabled={!tagResetConfirm || tagResetBusy}
-							onclick={handleResetTag}
-						>
-							{tagResetBusy
-								? 'Setze zurück …'
-								: `Schild ${formatTagDisplayNumber(inspectedTag.tagId)} zurücksetzen`}
-						</button>
+						</div>
 					{/if}
-				</div>
-			{/if}
+				{/if}
+			</section>
 
-			{#if tagResetFeedback}
-				<div
-					class="banner"
-					class:banner-success={tagResetFeedback.type === 'success'}
-					class:banner-danger={tagResetFeedback.type === 'error'}
-					role="status"
-				>
-					{tagResetFeedback.text}
+			<section class="card stack">
+				<div>
+					<h2 class="card-title">Neuen Umschraub-Zyklus starten</h2>
+					<p class="card-subtitle">
+						Archiviert den aktuellen Zyklus und setzt alle QR-Schilder sauber auf 0 Bewertungen
+						zurück.
+					</p>
 				</div>
-			{/if}
 
-			{#if data.resetTags.length > 0}
-				<div class="reset-history">
-					<p class="sub-section-label">Einzeln zurückgesetzte Schilder in diesem Zyklus</p>
-					<div class="cycle-list">
-						{#each data.resetTags as item (item.tagId)}
-							<div class="cycle-item">
-								<div>
-									<strong class="mono">{formatTagDisplayNumber(item.tagId)}</strong>
-									<span class="field-hint">
-										· Epoche {item.currentEpoch} · {item.activeVoteCount} neue
-										{item.activeVoteCount === 1 ? 'Bewertung' : 'Bewertungen'}
-									</span>
-								</div>
-								{#if item.canUndo}
+				<form class="stack" onsubmit={handleStartCycle} novalidate>
+					<div class="field">
+						<label for="cycle-label-input">Bezeichnung</label>
+						<input
+							id="cycle-label-input"
+							type="text"
+							class="input"
+							class:input-invalid={hasCycleLabelCollision || isCycleLabelEmpty}
+							maxlength={MAX_CYCLE_LABEL_LENGTH}
+							aria-invalid={hasCycleLabelCollision || isCycleLabelEmpty}
+							aria-describedby="cycle-label-status"
+							bind:value={cycleLabel}
+							disabled={cycleBusy}
+							required
+						/>
+						{#if hasCycleLabelCollision}
+							<p id="cycle-label-status" class="field-error" role="alert">
+								Ein Zyklus mit dem Namen „{normalizedCycleLabel}“ existiert bereits. Der Name muss
+								eindeutig sein.
+								{#if suggestedCycleLabel}
 									<button
-										id={`undo-tag-reset-${item.tagId}`}
 										type="button"
-										class="btn btn-ghost compact-btn"
-										disabled={tagUndoBusyId === item.tagId}
+										class="suggestion-btn"
 										onclick={() => {
-											void handleUndoTagReset(item.tagId);
+											cycleLabel = suggestedCycleLabel;
 										}}
 									>
-										{tagUndoBusyId === item.tagId ? 'Stelle her …' : 'Rückgängig'}
+										„{suggestedCycleLabel}“ übernehmen
 									</button>
+								{/if}
+							</p>
+						{:else if isCycleLabelEmpty}
+							<p id="cycle-label-status" class="field-error" role="alert">
+								Bitte gib eine eindeutige Bezeichnung für den Umschraub-Zyklus ein.
+							</p>
+						{:else}
+							<p id="cycle-label-status" class="field-hint">
+								Automatisch nach Jahreszeit vorausgefüllt – bei Bedarf frei anpassbar.
+							</p>
+						{/if}
+					</div>
+
+					<label class="checkbox-row" for="cycle-confirm-checkbox">
+						<input
+							id="cycle-confirm-checkbox"
+							type="checkbox"
+							bind:checked={cycleConfirm}
+							disabled={cycleBusy}
+						/>
+						<span>
+							Ja, der aktuelle Zyklus soll archiviert werden und alle Routen starten bei 0
+							Bewertungen.
+						</span>
+					</label>
+
+					{#if cycleFeedback}
+						<div
+							class="banner"
+							class:banner-success={cycleFeedback.type === 'success'}
+							class:banner-danger={cycleFeedback.type === 'error'}
+							role="status"
+						>
+							{cycleFeedback.text}
+						</div>
+					{/if}
+
+					<button
+						id="start-cycle-btn"
+						type="submit"
+						class="btn btn-primary"
+						disabled={!cycleConfirm || cycleBusy || isCycleLabelEmpty || hasCycleLabelCollision}
+					>
+						{cycleBusy ? 'Starte neuen Zyklus …' : 'Neuen Umschraub-Zyklus starten'}
+					</button>
+				</form>
+			</section>
+
+			<section class="card stack">
+				<div>
+					<h2 class="card-title">Notfall-Einzel-Reset</h2>
+					<p class="card-subtitle">
+						Falls außerhalb einer großen Umschraubaktion eine einzelne Route getauscht wurde: setzt
+						nur dieses eine Schild auf 0 Bewertungen zurück.
+					</p>
+				</div>
+
+				<form class="tag-lookup-row" onsubmit={handleInspectTag} novalidate>
+					<div class="tag-input-wrap">
+						<span class="tag-prefix mono" aria-hidden="true">#</span>
+						<input
+							id="single-reset-tag-input"
+							type="text"
+							inputmode="numeric"
+							class="input mono tag-input"
+							placeholder="z. B. 42"
+							aria-label="Schild-Nummer für Einzel-Reset"
+							bind:value={tagResetInput}
+							disabled={tagLookupBusy || tagResetBusy}
+						/>
+					</div>
+					<button
+						id="single-reset-check-btn"
+						type="submit"
+						class="btn btn-secondary"
+						disabled={tagLookupBusy || tagResetBusy}
+					>
+						{tagLookupBusy ? 'Prüfe …' : 'Schild prüfen'}
+					</button>
+				</form>
+
+				{#if inspectedTag}
+					<div class="inspect-box stack">
+						<div class="row-between">
+							<div>
+								<strong class="mono">Schild {formatTagDisplayNumber(inspectedTag.tagId)}</strong>
+								<p class="field-hint">
+									Aktuell <strong class="mono">{inspectedTag.activeVoteCount}</strong>
+									{inspectedTag.activeVoteCount === 1 ? 'Bewertung' : 'Bewertungen'} (Reset-Stand: Epoche
+									{inspectedTag.currentEpoch})
+								</p>
+							</div>
+						</div>
+
+						{#if inspectedTag.activeVoteCount === 0}
+							<p class="field-hint">
+								Dieses Schild hat aktuell bereits 0 Bewertungen – ein Einzel-Reset ist nicht
+								erforderlich.
+							</p>
+						{:else}
+							<label class="checkbox-row" for="single-reset-confirm">
+								<input
+									id="single-reset-confirm"
+									type="checkbox"
+									bind:checked={tagResetConfirm}
+									disabled={tagResetBusy}
+								/>
+								<span>
+									Ja, Schild {formatTagDisplayNumber(inspectedTag.tagId)} im aktuellen Zyklus auf 0 Bewertungen
+									zurücksetzen.
+								</span>
+							</label>
+
+							<button
+								id="single-reset-execute-btn"
+								type="button"
+								class="btn btn-danger"
+								disabled={!tagResetConfirm || tagResetBusy}
+								onclick={handleResetTag}
+							>
+								{tagResetBusy
+									? 'Setze zurück …'
+									: `Schild ${formatTagDisplayNumber(inspectedTag.tagId)} zurücksetzen`}
+							</button>
+						{/if}
+					</div>
+				{/if}
+
+				{#if tagResetFeedback}
+					<div
+						class="banner"
+						class:banner-success={tagResetFeedback.type === 'success'}
+						class:banner-danger={tagResetFeedback.type === 'error'}
+						role="status"
+					>
+						{tagResetFeedback.text}
+					</div>
+				{/if}
+
+				{#if data.resetTags.length > 0}
+					<div class="reset-history">
+						<p class="sub-section-label">Einzeln zurückgesetzte Schilder in diesem Zyklus</p>
+						<div class="cycle-list">
+							{#each data.resetTags as item (item.tagId)}
+								<div class="cycle-item">
+									<div>
+										<strong class="mono">{formatTagDisplayNumber(item.tagId)}</strong>
+										<span class="field-hint">
+											· Epoche {item.currentEpoch} · {item.activeVoteCount} neue
+											{item.activeVoteCount === 1 ? 'Bewertung' : 'Bewertungen'}
+										</span>
+									</div>
+									{#if item.canUndo}
+										<button
+											id={`undo-tag-reset-${item.tagId}`}
+											type="button"
+											class="btn btn-ghost compact-btn"
+											disabled={tagUndoBusyId === item.tagId}
+											onclick={() => {
+												void handleUndoTagReset(item.tagId);
+											}}
+										>
+											{tagUndoBusyId === item.tagId ? 'Stelle her …' : 'Rückgängig'}
+										</button>
+									{/if}
+								</div>
+							{/each}
+						</div>
+					</div>
+				{/if}
+			</section>
+
+			{#if archiveFeedback}
+				<div
+					class="banner"
+					class:banner-success={archiveFeedback.type === 'success'}
+					class:banner-danger={archiveFeedback.type === 'error'}
+					role="status"
+				>
+					{archiveFeedback.text}
+				</div>
+			{/if}
+
+			{#if archivedCycles.length > 0}
+				<section class="card stack">
+					<div>
+						<h2 class="card-title">Archivierte Zyklen</h2>
+						<p class="card-subtitle">
+							Anonyme Saison-Statistiken einsehen oder einen Zyklus bei versehentlichem Reset wieder
+							reaktivieren.
+						</p>
+					</div>
+
+					<div class="cycle-list">
+						{#each archivedCycles as cycle (cycle.id)}
+							{@const isExpanded = expandedCycleId === cycle.id}
+							{@const isConfirming = confirmReactivateId === cycle.id}
+							<div class="archive-card">
+								<div class="archive-row">
+									<div>
+										<strong>{cycle.label}</strong>
+										<p class="field-hint">
+											{formatGermanDate(cycle.startedAt)} – {formatGermanDate(cycle.archivedAt)} ·
+											<span class="mono">{cycle.voteCount} Votes</span> ·
+											<span class="mono">{cycle.ratedTagCount} Schilder</span>
+										</p>
+									</div>
+									<div class="archive-actions">
+										{#if cycle.voteCount > 0}
+											<button
+												id={`toggle-stats-${cycle.id}`}
+												type="button"
+												class="btn btn-ghost compact-btn"
+												aria-expanded={isExpanded}
+												onclick={() => {
+													expandedCycleId = isExpanded ? null : cycle.id;
+												}}
+											>
+												{isExpanded ? 'Ausblenden' : 'Statistik'}
+											</button>
+										{/if}
+										<button
+											id={`reactivate-cycle-${cycle.id}`}
+											type="button"
+											class="btn btn-secondary compact-btn"
+											onclick={() => {
+												confirmReactivateId = isConfirming ? null : cycle.id;
+												archiveFeedback = null;
+											}}
+										>
+											Wieder aktivieren
+										</button>
+									</div>
+								</div>
+
+								{#if isConfirming}
+									<div class="reactivate-confirm">
+										<p class="confirm-text">
+											<strong>„{cycle.label}“ wieder aktivieren?</strong>
+											{#if (activeCycleStats?.storedVoteCount ?? 0) === 0}
+												Der aktuell aktive, noch leere Zyklus „{data.activeCycle.label}“ (0
+												Bewertungen) wird dabei entfernt und sein Name wieder freigegeben.
+											{:else if (activeCycleStats?.voteCount ?? 0) === 0}
+												Der aktuell aktive Zyklus „{data.activeCycle.label}“ enthält noch
+												{activeCycleStats?.storedVoteCount}
+												{activeCycleStats?.storedVoteCount === 1
+													? 'archivierte Einzel-Reset-Bewertung'
+													: 'archivierte Einzel-Reset-Bewertungen'} und wird daher sicher ins Archiv verschoben.
+											{:else}
+												Der aktuell aktive Zyklus „{data.activeCycle.label}“ ({activeCycleStats?.voteCount}
+												{activeCycleStats?.voteCount === 1 ? 'Bewertung' : 'Bewertungen'}) wird
+												dabei sicher ins Archiv verschoben.
+											{/if}
+										</p>
+										<div class="confirm-buttons">
+											<button
+												id={`confirm-reactivate-${cycle.id}`}
+												type="button"
+												class="btn btn-primary compact-btn"
+												disabled={reactivateBusy}
+												onclick={() => {
+													void handleReactivateCycle(cycle.id);
+												}}
+											>
+												{reactivateBusy ? 'Aktiviere …' : 'Ja, wieder aktivieren'}
+											</button>
+											<button
+												type="button"
+												class="btn btn-ghost compact-btn"
+												disabled={reactivateBusy}
+												onclick={() => {
+													confirmReactivateId = null;
+												}}
+											>
+												Abbrechen
+											</button>
+										</div>
+									</div>
+								{/if}
+
+								{#if isExpanded}
+									<div class="archive-dist">
+										<WallDistributionChart
+											distribution={cycle.distribution}
+											idPrefix={`archive-${cycle.id}`}
+										/>
+									</div>
 								{/if}
 							</div>
 						{/each}
 					</div>
-				</div>
+				</section>
 			{/if}
-		</section>
-
-		{#if archivedCycles.length > 0}
+		</div>
+	{:else if activeTab === 'members'}
+		<div id="panel-members" class="stack" role="tabpanel" aria-labelledby="tab-members">
 			<section class="card stack">
-				<div>
-					<h2 class="card-title">Archivierte Zyklen</h2>
-					<p class="card-subtitle">
-						Anonyme Saison-Statistiken einsehen oder einen Zyklus bei versehentlichem Reset wieder
-						reaktivieren.
-					</p>
+				<div class="row-between">
+					<div>
+						<h2 class="card-title">Mitglieder-Sync (Zero-PII)</h2>
+						<p class="card-subtitle">
+							Aktuell gespeichert: <strong class="mono">{data.memberSync.count}</strong> Hashes
+							{#if data.memberSync.lastSyncedAt}
+								(Stand: {formatGermanDate(data.memberSync.lastSyncedAt, true)})
+							{/if}
+						</p>
+					</div>
 				</div>
 
-				{#if archiveFeedback}
+				<div class="banner banner-success">
+					<strong>Lokale Verarbeitung im Browser:</strong> Die CSV-Datei wird direkt auf deinem Rechner
+					normalisiert und mit SHA-256 vorgehasht. Klartext-Namen und Mitgliedsnummern verlassen deinen
+					Browser niemals.
+				</div>
+
+				<div
+					class="dropzone"
+					class:drag-over={dragOver}
+					role="region"
+					aria-label="CSV-Datei hier ablegen"
+					ondragover={(e) => {
+						e.preventDefault();
+						dragOver = true;
+					}}
+					ondragleave={() => {
+						dragOver = false;
+					}}
+					ondrop={handleDrop}
+				>
+					<p class="dropzone-title">
+						{csvFileName ? `Geladen: ${csvFileName}` : 'CSV-Export aus DAV-Verwaltung hier ablegen'}
+					</p>
+					<p class="field-hint">Unterstützt Semikolon (;), Komma (,), UTF-8 und Windows-1252.</p>
+					<label class="btn btn-secondary file-btn" for="csv-file-input">
+						CSV-Datei auswählen
+					</label>
+					<input
+						id="csv-file-input"
+						type="file"
+						accept=".csv,.txt,text/csv"
+						class="sr-only"
+						onchange={handleFileInputChange}
+					/>
+				</div>
+
+				{#if parsedCsv}
+					<div class="column-grid">
+						<div class="field">
+							<label for="col-number-select">Spalte: Mitgliedsnummer</label>
+							<select
+								id="col-number-select"
+								class="select"
+								bind:value={numberCol}
+								onchange={() => {
+									if (parsedCsv) void recomputeLocalHashes(parsedCsv, numberCol, lastNameCol);
+								}}
+							>
+								{#each parsedCsv.headers as header, idx (idx)}
+									<option value={idx}>{header || `Spalte ${idx + 1}`}</option>
+								{/each}
+							</select>
+						</div>
+
+						<div class="field">
+							<label for="col-lastname-select">Spalte: Nachname</label>
+							<select
+								id="col-lastname-select"
+								class="select"
+								bind:value={lastNameCol}
+								onchange={() => {
+									if (parsedCsv) void recomputeLocalHashes(parsedCsv, numberCol, lastNameCol);
+								}}
+							>
+								{#each parsedCsv.headers as header, idx (idx)}
+									<option value={idx}>{header || `Spalte ${idx + 1}`}</option>
+								{/each}
+							</select>
+						</div>
+					</div>
+
+					<p class="field-hint">
+						Erkanntes Format: <strong class="mono">{csvEncoding}</strong>, Trennzeichen
+						<strong class="mono">
+							{parsedCsv.delimiter === '\t' ? 'TAB' : parsedCsv.delimiter}
+						</strong>, Normalisierung: <strong class="mono">{data.normalization.mode}</strong> (max.
+						{data.normalization.digits} Endziffern).
+					</p>
+				{/if}
+
+				{#if hashingCsv}
+					<p class="card-subtitle">Berechne Hashes lokal im Browser …</p>
+				{:else if hashSummary}
+					<div class="kpi-row">
+						<div class="kpi-box">
+							<span class="kpi-num mono">{hashSummary.uniqueHashCount}</span>
+							<span class="kpi-label">Eindeutige Hashes</span>
+						</div>
+						<div class="kpi-box">
+							<span class="kpi-num mono">{hashSummary.skippedRows.length}</span>
+							<span class="kpi-label">Übersprungene Zeilen</span>
+						</div>
+					</div>
+
+					{#if hashSummary.exactDuplicateCount > 0}
+						<p class="field-hint">
+							{hashSummary.exactDuplicateCount} doppelte Zeile(n) wurden automatisch zusammengeführt.
+						</p>
+					{/if}
+
+					{#if hashSummary.normalizationCollisionCount > 0}
+						<div class="banner banner-amber" role="alert">
+							<strong>Achtung ({hashSummary.normalizationCollisionCount} Kollision(en)):</strong>
+							Unterschiedliche Zeilen ergeben denselben normalisierten Hash (z. B. gleiche Endnummer &
+							Nachname in verschiedenen Ortsgruppen). Prüfe ggf. <code>MEMBER_ID_DIGITS</code> oder die
+							gewählten Spalten.
+						</div>
+					{/if}
+
+					{#if hashSummary.skippedRows.length > 0}
+						<details class="skipped-details">
+							<summary>
+								Übersprungene Zeilennummern anzeigen ({hashSummary.skippedRows.length})
+							</summary>
+							<p class="field-hint mono">
+								{hashSummary.skippedRows
+									.slice(0, 50)
+									.map((r) => `Zeile ${r.rowNumber} (${r.reason})`)
+									.join(', ')}
+								{hashSummary.skippedRows.length > 50 ? ' …' : ''}
+							</p>
+						</details>
+					{/if}
+
+					<button
+						id="sync-hashes-btn"
+						type="button"
+						class="btn btn-primary btn-block"
+						disabled={syncBusy || hashSummary.uniqueHashCount === 0}
+						onclick={handleSyncHashes}
+					>
+						{syncBusy
+							? 'Synchronisiere Hashes …'
+							: `${hashSummary.uniqueHashCount} Hashes jetzt synchronisieren`}
+					</button>
+				{/if}
+
+				{#if syncFeedback}
 					<div
 						class="banner"
-						class:banner-success={archiveFeedback.type === 'success'}
-						class:banner-danger={archiveFeedback.type === 'error'}
+						class:banner-success={syncFeedback.type === 'success'}
+						class:banner-danger={syncFeedback.type === 'error'}
 						role="status"
 					>
-						{archiveFeedback.text}
+						{syncFeedback.text}
 					</div>
 				{/if}
-
-				<div class="cycle-list">
-					{#each archivedCycles as cycle (cycle.id)}
-						{@const isExpanded = expandedCycleId === cycle.id}
-						{@const isConfirming = confirmReactivateId === cycle.id}
-						<div class="archive-card">
-							<div class="archive-row">
-								<div>
-									<strong>{cycle.label}</strong>
-									<p class="field-hint">
-										{formatGermanDate(cycle.startedAt)} – {formatGermanDate(cycle.archivedAt)} ·
-										<span class="mono">{cycle.voteCount} Votes</span> ·
-										<span class="mono">{cycle.ratedTagCount} Schilder</span>
-									</p>
-								</div>
-								<div class="archive-actions">
-									{#if cycle.voteCount > 0}
-										<button
-											id={`toggle-stats-${cycle.id}`}
-											type="button"
-											class="btn btn-ghost compact-btn"
-											aria-expanded={isExpanded}
-											onclick={() => {
-												expandedCycleId = isExpanded ? null : cycle.id;
-											}}
-										>
-											{isExpanded ? 'Ausblenden' : 'Statistik'}
-										</button>
-									{/if}
-									<button
-										id={`reactivate-cycle-${cycle.id}`}
-										type="button"
-										class="btn btn-secondary compact-btn"
-										onclick={() => {
-											confirmReactivateId = isConfirming ? null : cycle.id;
-											archiveFeedback = null;
-										}}
-									>
-										Wieder aktivieren
-									</button>
-								</div>
-							</div>
-
-							{#if isConfirming}
-								<div class="reactivate-confirm">
-									<p class="confirm-text">
-										<strong>„{cycle.label}“ wieder aktivieren?</strong>
-										{#if (activeCycleStats?.storedVoteCount ?? 0) === 0}
-											Der aktuell aktive, noch leere Zyklus „{data.activeCycle.label}“ (0
-											Bewertungen) wird dabei entfernt und sein Name wieder freigegeben.
-										{:else if (activeCycleStats?.voteCount ?? 0) === 0}
-											Der aktuell aktive Zyklus „{data.activeCycle.label}“ enthält noch
-											{activeCycleStats?.storedVoteCount}
-											{activeCycleStats?.storedVoteCount === 1
-												? 'archivierte Einzel-Reset-Bewertung'
-												: 'archivierte Einzel-Reset-Bewertungen'} und wird daher sicher ins Archiv verschoben.
-										{:else}
-											Der aktuell aktive Zyklus „{data.activeCycle.label}“ ({activeCycleStats?.voteCount}
-											{activeCycleStats?.voteCount === 1 ? 'Bewertung' : 'Bewertungen'}) wird dabei
-											sicher ins Archiv verschoben.
-										{/if}
-									</p>
-									<div class="confirm-buttons">
-										<button
-											id={`confirm-reactivate-${cycle.id}`}
-											type="button"
-											class="btn btn-primary compact-btn"
-											disabled={reactivateBusy}
-											onclick={() => {
-												void handleReactivateCycle(cycle.id);
-											}}
-										>
-											{reactivateBusy ? 'Aktiviere …' : 'Ja, wieder aktivieren'}
-										</button>
-										<button
-											type="button"
-											class="btn btn-ghost compact-btn"
-											disabled={reactivateBusy}
-											onclick={() => {
-												confirmReactivateId = null;
-											}}
-										>
-											Abbrechen
-										</button>
-									</div>
-								</div>
-							{/if}
-
-							{#if isExpanded}
-								<div class="archive-dist">
-									<WallDistributionChart
-										distribution={cycle.distribution}
-										idPrefix={`archive-${cycle.id}`}
-									/>
-								</div>
-							{/if}
-						</div>
-					{/each}
-				</div>
 			</section>
-		{/if}
-	{:else if activeTab === 'members'}
-		<section class="card stack">
-			<div class="row-between">
-				<div>
-					<h2 class="card-title">Mitglieder-Sync (Zero-PII)</h2>
-					<p class="card-subtitle">
-						Aktuell gespeichert: <strong class="mono">{data.memberSync.count}</strong> Hashes
-						{#if data.memberSync.lastSyncedAt}
-							(Stand: {formatGermanDate(data.memberSync.lastSyncedAt, true)})
-						{/if}
-					</p>
-				</div>
-			</div>
-
-			<div class="banner banner-success">
-				<strong>Lokale Verarbeitung im Browser:</strong> Die CSV-Datei wird direkt auf deinem Rechner
-				normalisiert und mit SHA-256 vorgehasht. Klartext-Namen und Mitgliedsnummern verlassen deinen
-				Browser niemals.
-			</div>
-
-			<div
-				class="dropzone"
-				class:drag-over={dragOver}
-				role="region"
-				aria-label="CSV-Datei hier ablegen"
-				ondragover={(e) => {
-					e.preventDefault();
-					dragOver = true;
-				}}
-				ondragleave={() => {
-					dragOver = false;
-				}}
-				ondrop={handleDrop}
-			>
-				<p class="dropzone-title">
-					{csvFileName ? `Geladen: ${csvFileName}` : 'CSV-Export aus DAV-Verwaltung hier ablegen'}
-				</p>
-				<p class="field-hint">Unterstützt Semikolon (;), Komma (,), UTF-8 und Windows-1252.</p>
-				<label class="btn btn-secondary file-btn" for="csv-file-input"> CSV-Datei auswählen </label>
-				<input
-					id="csv-file-input"
-					type="file"
-					accept=".csv,.txt,text/csv"
-					class="sr-only"
-					onchange={handleFileInputChange}
-				/>
-			</div>
-
-			{#if parsedCsv}
-				<div class="column-grid">
-					<div class="field">
-						<label for="col-number-select">Spalte: Mitgliedsnummer</label>
-						<select
-							id="col-number-select"
-							class="select"
-							bind:value={numberCol}
-							onchange={() => {
-								if (parsedCsv) void recomputeLocalHashes(parsedCsv, numberCol, lastNameCol);
-							}}
-						>
-							{#each parsedCsv.headers as header, idx (idx)}
-								<option value={idx}>{header || `Spalte ${idx + 1}`}</option>
-							{/each}
-						</select>
-					</div>
-
-					<div class="field">
-						<label for="col-lastname-select">Spalte: Nachname</label>
-						<select
-							id="col-lastname-select"
-							class="select"
-							bind:value={lastNameCol}
-							onchange={() => {
-								if (parsedCsv) void recomputeLocalHashes(parsedCsv, numberCol, lastNameCol);
-							}}
-						>
-							{#each parsedCsv.headers as header, idx (idx)}
-								<option value={idx}>{header || `Spalte ${idx + 1}`}</option>
-							{/each}
-						</select>
-					</div>
-				</div>
-
-				<p class="field-hint">
-					Erkanntes Format: <strong class="mono">{csvEncoding}</strong>, Trennzeichen
-					<strong class="mono">
-						{parsedCsv.delimiter === '\t' ? 'TAB' : parsedCsv.delimiter}
-					</strong>, Normalisierung: <strong class="mono">{data.normalization.mode}</strong> (max.
-					{data.normalization.digits} Endziffern).
-				</p>
-			{/if}
-
-			{#if hashingCsv}
-				<p class="card-subtitle">Berechne Hashes lokal im Browser …</p>
-			{:else if hashSummary}
-				<div class="kpi-row">
-					<div class="kpi-box">
-						<span class="kpi-num mono">{hashSummary.uniqueHashCount}</span>
-						<span class="kpi-label">Eindeutige Hashes</span>
-					</div>
-					<div class="kpi-box">
-						<span class="kpi-num mono">{hashSummary.skippedRows.length}</span>
-						<span class="kpi-label">Übersprungene Zeilen</span>
-					</div>
-				</div>
-
-				{#if hashSummary.exactDuplicateCount > 0}
-					<p class="field-hint">
-						{hashSummary.exactDuplicateCount} doppelte Zeile(n) wurden automatisch zusammengeführt.
-					</p>
-				{/if}
-
-				{#if hashSummary.normalizationCollisionCount > 0}
-					<div class="banner banner-amber" role="alert">
-						<strong>Achtung ({hashSummary.normalizationCollisionCount} Kollision(en)):</strong>
-						Unterschiedliche Zeilen ergeben denselben normalisierten Hash (z. B. gleiche Endnummer & Nachname
-						in verschiedenen Ortsgruppen). Prüfe ggf. <code>MEMBER_ID_DIGITS</code> oder die gewählten
-						Spalten.
-					</div>
-				{/if}
-
-				{#if hashSummary.skippedRows.length > 0}
-					<details class="skipped-details">
-						<summary>
-							Übersprungene Zeilennummern anzeigen ({hashSummary.skippedRows.length})
-						</summary>
-						<p class="field-hint mono">
-							{hashSummary.skippedRows
-								.slice(0, 50)
-								.map((r) => `Zeile ${r.rowNumber} (${r.reason})`)
-								.join(', ')}
-							{hashSummary.skippedRows.length > 50 ? ' …' : ''}
-						</p>
-					</details>
-				{/if}
-
-				<button
-					id="sync-hashes-btn"
-					type="button"
-					class="btn btn-primary btn-block"
-					disabled={syncBusy || hashSummary.uniqueHashCount === 0}
-					onclick={handleSyncHashes}
-				>
-					{syncBusy
-						? 'Synchronisiere Hashes …'
-						: `${hashSummary.uniqueHashCount} Hashes jetzt synchronisieren`}
-				</button>
-			{/if}
-
-			{#if syncFeedback}
-				<div
-					class="banner"
-					class:banner-success={syncFeedback.type === 'success'}
-					class:banner-danger={syncFeedback.type === 'error'}
-					role="status"
-				>
-					{syncFeedback.text}
-				</div>
-			{/if}
-		</section>
+		</div>
 	{:else}
-		<section class="card stack">
-			<div class="row-between">
-				<div>
-					<h2 class="card-title">QR-Sticker-Generator</h2>
-					<p class="card-subtitle">
-						Erzeugt druckfertige A4-Bögen (PDF/Druck) mit QR-Code (Fehlerkorrektur H) und
-						Schild-Nummer <span class="mono">#01…#{data.maxTagId}</span>.
-					</p>
+		<div id="panel-qr" class="stack" role="tabpanel" aria-labelledby="tab-qr">
+			<section class="card stack">
+				<div class="row-between">
+					<div>
+						<h2 class="card-title">QR-Sticker-Generator</h2>
+						<p class="card-subtitle">
+							Erzeugt druckfertige A4-Bögen (PDF/Druck) mit QR-Code (Fehlerkorrektur H) und
+							Schild-Nummer <span class="mono">#01…#{data.maxTagId}</span>.
+						</p>
+					</div>
+					{#if qrStickerCount > 0}
+						<span class="chip chip-brand mono">
+							{qrStickerCount} Sticker · {qrPageCount}
+							{qrPageCount === 1 ? 'Seite' : 'Seiten'}
+						</span>
+					{/if}
 				</div>
-				{#if qrStickerCount > 0}
-					<span class="chip chip-brand mono">
-						{qrStickerCount} Sticker · {qrPageCount}
-						{qrPageCount === 1 ? 'Seite' : 'Seiten'}
-					</span>
-				{/if}
-			</div>
 
-			<form class="stack" onsubmit={handleOpenQrPrint}>
-				<div class="column-grid">
+				<form class="stack" onsubmit={handleOpenQrPrint}>
+					<div class="column-grid">
+						<div class="field">
+							<label for="admin-qr-from">Von Schild #</label>
+							<input
+								id="admin-qr-from"
+								type="number"
+								min="1"
+								max={data.maxTagId}
+								class="input mono"
+								bind:value={qrFrom}
+								required
+							/>
+						</div>
+
+						<div class="field">
+							<label for="admin-qr-to">Bis Schild #</label>
+							<input
+								id="admin-qr-to"
+								type="number"
+								min={Number.isFinite(qrFrom) && qrFrom >= 1
+									? Math.min(Math.floor(qrFrom), data.maxTagId)
+									: 1}
+								max={data.maxTagId}
+								class="input mono"
+								bind:value={qrTo}
+								required
+							/>
+						</div>
+					</div>
+
+					{#if !qrRange}
+						<p class="field-error" role="alert">
+							Bitte einen gültigen Bereich zwischen <span class="mono">#1</span> und
+							<span class="mono">#{data.maxTagId}</span> angeben (Von ≤ Bis).
+						</p>
+					{:else if qrRange.exceedsBatch}
+						<div class="banner banner-amber" role="status">
+							Pro Drucklauf werden maximal <strong>{MAX_QR_PRINT_BATCH} Sticker</strong> erzeugt. Es
+							werden zunächst die Schilder
+							<strong class="mono">
+								{formatTagDisplayNumber(qrRange.from)}–{formatTagDisplayNumber(qrRange.effectiveTo)}
+							</strong>
+							geöffnet.
+						</div>
+					{/if}
+
 					<div class="field">
-						<label for="admin-qr-from">Von Schild #</label>
+						<label for="admin-qr-preset">Druckformat (A4)</label>
+						<select id="admin-qr-preset" class="select" bind:value={qrPresetId}>
+							<optgroup label="Selbst-Zuschnitt & Laminieren">
+								{#each cutPresets as p (p.id)}
+									<option value={p.id}>{p.name}</option>
+								{/each}
+							</optgroup>
+							<optgroup label="A4-Klebeetiketten-Bögen">
+								{#each labelPresets as p (p.id)}
+									<option value={p.id}>{p.name}</option>
+								{/each}
+							</optgroup>
+						</select>
+						<p class="field-hint">{selectedQrPreset.description}</p>
+					</div>
+
+					<div class="field">
+						<label for="admin-qr-baseurl">Basis-URL</label>
 						<input
-							id="admin-qr-from"
-							type="number"
-							min="1"
-							max={data.maxTagId}
+							id="admin-qr-baseurl"
+							type="url"
+							maxlength={MAX_QR_BASE_URL_LENGTH}
 							class="input mono"
-							bind:value={qrFrom}
+							bind:value={qrBaseUrl}
 							required
+						/>
+						<p class="field-hint">
+							Möglichst kurze Domain verwenden – weniger QR-Pixel scannen bei Hallenlicht schneller.
+						</p>
+					</div>
+
+					<div class="field">
+						<label for="admin-qr-caption">Zusatzzeile auf Sticker (optional)</label>
+						<input
+							id="admin-qr-caption"
+							type="text"
+							maxlength="32"
+							class="input"
+							placeholder="z. B. Route bewerten (leer = maximale Lesbarkeit)"
+							bind:value={qrCaption}
 						/>
 					</div>
 
-					<div class="field">
-						<label for="admin-qr-to">Bis Schild #</label>
-						<input
-							id="admin-qr-to"
-							type="number"
-							min={Number.isFinite(qrFrom) && qrFrom >= 1
-								? Math.min(Math.floor(qrFrom), data.maxTagId)
-								: 1}
-							max={data.maxTagId}
-							class="input mono"
-							bind:value={qrTo}
-							required
-						/>
-					</div>
-				</div>
-
-				{#if !qrRange}
-					<p class="field-error" role="alert">
-						Bitte einen gültigen Bereich zwischen <span class="mono">#1</span> und
-						<span class="mono">#{data.maxTagId}</span> angeben (Von ≤ Bis).
-					</p>
-				{:else if qrRange.exceedsBatch}
-					<div class="banner banner-amber" role="status">
-						Pro Drucklauf werden maximal <strong>{MAX_QR_PRINT_BATCH} Sticker</strong> erzeugt. Es
-						werden zunächst die Schilder
-						<strong class="mono">
-							{formatTagDisplayNumber(qrRange.from)}–{formatTagDisplayNumber(qrRange.effectiveTo)}
-						</strong>
-						geöffnet.
-					</div>
-				{/if}
-
-				<div class="field">
-					<label for="admin-qr-preset">Druckformat (A4)</label>
-					<select id="admin-qr-preset" class="select" bind:value={qrPresetId}>
-						<optgroup label="Selbst-Zuschnitt & Laminieren">
-							{#each cutPresets as p (p.id)}
-								<option value={p.id}>{p.name}</option>
-							{/each}
-						</optgroup>
-						<optgroup label="A4-Klebeetiketten-Bögen">
-							{#each labelPresets as p (p.id)}
-								<option value={p.id}>{p.name}</option>
-							{/each}
-						</optgroup>
-					</select>
-					<p class="field-hint">{selectedQrPreset.description}</p>
-				</div>
-
-				<div class="field">
-					<label for="admin-qr-baseurl">Basis-URL</label>
-					<input
-						id="admin-qr-baseurl"
-						type="url"
-						maxlength={MAX_QR_BASE_URL_LENGTH}
-						class="input mono"
-						bind:value={qrBaseUrl}
-						required
-					/>
-					<p class="field-hint">
-						Möglichst kurze Domain verwenden – weniger QR-Pixel scannen bei Hallenlicht schneller.
-					</p>
-				</div>
-
-				<div class="field">
-					<label for="admin-qr-caption">Zusatzzeile auf Sticker (optional)</label>
-					<input
-						id="admin-qr-caption"
-						type="text"
-						maxlength="32"
-						class="input"
-						placeholder="z. B. Route bewerten (leer = maximale Lesbarkeit)"
-						bind:value={qrCaption}
-					/>
-				</div>
-
-				<button
-					id="open-qr-print-btn"
-					type="submit"
-					class="btn btn-primary btn-block"
-					disabled={!qrRange}
-				>
-					{qrStickerCount > 0
-						? `Druckvorschau öffnen (${qrStickerCount} Sticker)`
-						: 'Druckvorschau öffnen'}
-				</button>
-			</form>
-		</section>
+					<button
+						id="open-qr-print-btn"
+						type="submit"
+						class="btn btn-primary btn-block"
+						disabled={!qrRange}
+					>
+						{qrStickerCount > 0
+							? `Druckvorschau öffnen (${qrStickerCount} Sticker)`
+							: 'Druckvorschau öffnen'}
+					</button>
+				</form>
+			</section>
+		</div>
 	{/if}
 {/if}
 
@@ -1475,8 +1508,8 @@
 	}
 
 	.compact-btn {
-		min-height: 36px;
-		padding: 0.35rem 0.75rem;
+		min-height: 44px;
+		padding: 0.45rem 0.85rem;
 		font-size: 0.84rem;
 	}
 

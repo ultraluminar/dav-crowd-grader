@@ -1,6 +1,6 @@
 # Umsetzungs-Roadmap
 
-Der Aufbau der Anwendung erfolgt in drei schlanken, klar abgrenzbaren Phasen. Jede Phase liefert ein testbares Zwischenergebnis.
+Der Aufbau der Anwendung erfolgte in drei schlanken, klar abgrenzbaren Phasen. Jede Phase liefert ein testbares Zwischenergebnis.
 
 ---
 
@@ -31,11 +31,11 @@ Ziel: Lauffähige, sichere Grundversion für den ersten Einsatz an der Kletterwa
 
 Ziel: Vollständige Alltagstauglichkeit für die Vereinsverwaltung ohne externe Hilfstools.
 
-* [x] **Notfall-Einzel-Reset:** Einzelne Schild-ID im aktiven Zyklus über `tag_epochs` zurücksetzen.
+* [x] **Notfall-Einzel-Reset:** Einzelne Schild-ID im aktiven Zyklus über `tag_epochs` zurücksetzen inkl. abgesichertem Undo.
 * [x] **Zyklus-Archiv & Undo:** Übersicht archivierter Umschraub-Zyklen mit anonymen Kennzahlen (Gesamtbewertungen, bewertete Schilder, Gradverteilung der Wand) + Reaktivieren-Funktion bei Fehlklick.
 * [x] **Integrierter QR-Sticker-Generator (`/admin/qr-print`):**
   * Erzeugung von QR-Codes mit Error Correction Level `H`, kurzer URL und großer Schild-Nummer `#01…#N`.
-  * Konfigurierbares Druckraster (z. B. 35×45 mm, 40×40 mm, Standard-A4-Bögen) als saubere `@media print`-Ansicht (direkt als PDF speicherbar).
+  * Konfigurierbares Druckraster (Zuschnitt 35×45 mm, 40×40 mm sowie 3 Avery-Zweckform-A4-Bögen) als saubere `@media print`-Ansicht (direkt als PDF speicherbar).
 * [x] **Automatischer Session-Cleanup:** Periodisches Aufräumen abgelaufener Sessions in SQLite.
 
 **Akzeptanzkriterium Phase 2:** Ein Ehrenamtlicher ohne Entwicklerkenntnisse kann QR-Bögen selbst ausdrucken, versehentliche Resets rückgängig machen und einzelne nachgeschraubte Routen gezielt zurücksetzen.
@@ -46,6 +46,6 @@ Ziel: Vollständige Alltagstauglichkeit für die Vereinsverwaltung ohne externe 
 
 Ziel: Reibungslose Wiederverwendbarkeit durch andere DAV-Sektionen.
 
-* [ ] **End-to-End- & Sicherheitstests:** Automatisierte Tests für Auth-Rate-Limiting, CSRF-Schutz, UPSERT-Konkurrenz, Zyklus-Wechsel und CSV-Edge-Cases.
-* [ ] **Barrierefreiheit & UX-Feinschliff:** Kontrastprüfung für Hallenlicht (Hell-/Dunkelmodus), große Touch-Targets, verständliche Fehlermeldungen bei Login-Problemen.
-* [ ] **Deploy-Artefakte:** `.env.example`, fertiges Multi-Arch-Docker-Image (`linux/amd64` + `linux/arm64` für Raspberry Pi), kurze Einrichtungsanleitung und offene Lizenz (z. B. MIT).
+* [x] **End-to-End- & Sicherheitstests:** Automatisierte HTTP-Sicherheits-Integrationstests (Vitest) und echte Browser-E2E-Tests (Playwright) für Auth-Rate-Limiting, CSRF-Schutz, UPSERT-Konkurrenz, Session-Widerruf, Zyklus-Wechsel/Undo, Einzel-Reset und CSV-Edge-Cases inkl. CI-Workflow.
+* [x] **Barrierefreiheit & UX-Feinschliff:** Programmatische WCAG-2.1-AA-Kontrastprüfung für Hell- und Dunkelmodus, manueller Theme-Umschalter im Header (System/Hell/Dunkel), große Touch-Targets (`≥ 44 px`), WAI-ARIA-Tastaturnavigation (`GradePicker`, Admin-Tabs, Skip-Link) und hilfreiche Login-Fehlerhinweise.
+* [x] **Deploy-Artefakte:** Vollständige `.env.example`, automatischer Multi-Arch-Docker-Build (`linux/amd64` + `linux/arm64` für Raspberry Pi) auf GHCR via GitHub Actions, Schnellstart-Anleitung in `README.md` und MIT-Lizenz (`LICENSE`).

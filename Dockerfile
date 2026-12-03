@@ -3,6 +3,11 @@
 FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 
+# Build-Toolchain nur im Builder-Stage (falls better-sqlite3 auf ARM64/neuen Node-Builds nativ kompiliert)
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends python3 make g++ \
+	&& rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
@@ -11,6 +16,11 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
+
+LABEL org.opencontainers.image.title="DAV Crowd Grader" \
+	org.opencontainers.image.description="Datensparsame WebApp für DAV-Sektionen zur gemeinschaftlichen UIAA-Routenbewertung" \
+	org.opencontainers.image.source="https://github.com/ultraluminar/dav-crowd-grader" \
+	org.opencontainers.image.licenses="MIT"
 
 # sqlite3 CLI für konsistente Online-Backups (VACUUM INTO) & Healthcheck via Node
 RUN apt-get update \

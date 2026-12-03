@@ -63,4 +63,41 @@ describe('CSV decoding, parsing, and local pre-hashing', () => {
 		]);
 		expect(summary.preHashes).toHaveLength(2);
 	});
+
+	it('parses RFC-4180 escaped quotes, embedded delimiters, embedded newlines, and TAB exports', () => {
+		const quotedCsv =
+			'Mitgliedsnummer;Nachname;Notiz\n"123-00-001001";"Müller-""von"" Berg";"Zeile 1; Teil 2\nZeile 2"\n123-00-001002;Weiß;"OK"';
+		const parsedQuoted = parseCsv(quotedCsv);
+		expect(parsedQuoted.delimiter).toBe(';');
+		expect(parsedQuoted.rows).toEqual([
+			['123-00-001001', 'Müller-"von" Berg', 'Zeile 1; Teil 2\nZeile 2'],
+			['123-00-001002', 'Weiß', 'OK']
+		]);
+
+		const tsv = 'Mitglieds-Nr\tVorname\tFamilienname\n004512\tLisa\tSchäfer\n009876\tTom\tBöhm';
+		const parsedTsv = parseCsv(tsv);
+		expect(parsedTsv.delimiter).toBe('\t');
+		expect(parsedTsv.rows).toHaveLength(2);
+		const guess = guessMemberColumns(parsedTsv.headers);
+		expect(guess.numberColumnIndex).toBe(0);
+		expect(guess.lastNameColumnIndex).toBe(2);
+	});
+
+	it('handles last_digits normalization mode, German diacritics, and larger member batches cleanly', async () => {
+		const rows: string[][] = [
+			['123/00/00042', 'Groß-Schäfer'],
+			['00042', 'Gross-Schaefer'], // exact normalized match in last_digits mode -> collision (different raw strings)
+			['999-00-00042', 'Groß-Schäfer'] // collision on last 4 digits
+		];
+		for (let i = 100; i < 300; i++) {
+			rows.push([`123-00-${String(i).padStart(6, '0')}`, `Mitglied${i}`]);
+		}
+
+		const summary = await preHashCsvRows(rows, 0, 1, { mode: 'last_digits', digits: 4 });
+		expect(summary.totalDataRows).toBe(203);
+		expect(summary.validRowCount).toBe(203);
+		expect(summary.uniqueHashCount).toBe(201);
+		expect(summary.normalizationCollisionCount).toBe(2);
+		expect(summary.skippedRows).toEqual([]);
+	});
 });

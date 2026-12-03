@@ -14,9 +14,10 @@ export const POST: RequestHandler = async (event) => {
 	const globalCheck = adminLoginGlobalLimiter.check('global');
 	if (!ipCheck.allowed || !globalCheck.allowed) {
 		const retryAfter = Math.max(ipCheck.retryAfterSeconds, globalCheck.retryAfterSeconds);
+		const waitMinutes = Math.max(1, Math.ceil(retryAfter / 60));
 		return json(
 			{
-				error: `Zu viele Fehlversuche. Bitte warte ${Math.ceil(retryAfter / 60)} Minute(n).`
+				error: `Zu viele Fehlversuche. Bitte warte ${waitMinutes} ${waitMinutes === 1 ? 'Minute' : 'Minuten'}.`
 			},
 			{
 				status: 429,

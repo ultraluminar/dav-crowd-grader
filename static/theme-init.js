@@ -7,7 +7,7 @@
 			if (!meta) {
 				meta = document.createElement('meta');
 				meta.setAttribute('name', 'theme-color');
-				document.head.appendChild(meta);
+				document.head.prepend(meta);
 			}
 			meta.setAttribute('content', stored === 'dark' ? '#111715' : '#1f5c39');
 		}

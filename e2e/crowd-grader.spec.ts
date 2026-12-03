@@ -250,8 +250,24 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		await page.click('#theme-toggle-btn');
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
+		// Manual theme-color meta tag must precede the media-query defaults so mobile browsers apply it
+		const firstMetaBeforeReload = await page.evaluate(() => {
+			const first = document.head.querySelector('meta[name="theme-color"]');
+			return first
+				? { content: first.getAttribute('content'), media: first.getAttribute('media') }
+				: null;
+		});
+		expect(firstMetaBeforeReload).toEqual({ content: '#111715', media: null });
+
 		await reloadHydrated(page);
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+		const firstMetaAfterReload = await page.evaluate(() => {
+			const first = document.head.querySelector('meta[name="theme-color"]');
+			return first
+				? { content: first.getAttribute('content'), media: first.getAttribute('media') }
+				: null;
+		});
+		expect(firstMetaAfterReload).toEqual({ content: '#111715', media: null });
 
 		// Verify route view on mobile in dark mode also has zero overflow and single H1
 		await gotoHydrated(page, '/r/42');

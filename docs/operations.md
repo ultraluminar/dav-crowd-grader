@@ -68,8 +68,8 @@ grad.dav-beispiel.de {
 Da der gesamte Zustand in einer einzigen SQLite-Datei liegt (`/data/crowd-grader.sqlite`), ist das Backup extrem simpel. Im WAL-Modus sollte die Datei **nicht** einfach per `cp` im laufenden Schreibbetrieb kopiert werden, sondern sauber per SQLite-Backup-Befehl:
 
 ```bash
-# Konsistentes Online-Backup (z. B. täglich per Cronjob)
-docker exec crowd-grader sqlite3 /data/crowd-grader.sqlite \
+# Konsistentes Online-Backup (z. B. täglich per Cronjob im Compose-Verzeichnis)
+docker compose exec -T crowd-grader sqlite3 /data/crowd-grader.sqlite \
   "VACUUM INTO '/data/backup-$(date +%F).sqlite';"
 ```
 

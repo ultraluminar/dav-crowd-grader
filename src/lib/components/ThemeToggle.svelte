@@ -36,7 +36,7 @@
 			if (!meta) {
 				meta = document.createElement('meta');
 				meta.name = 'theme-color';
-				document.head.appendChild(meta);
+				document.head.prepend(meta);
 			}
 			meta.content = color;
 		}

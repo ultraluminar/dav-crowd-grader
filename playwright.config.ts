@@ -8,7 +8,8 @@ export default defineConfig({
 	testDir: './e2e',
 	fullyParallel: false,
 	workers: 1,
-	retries: process.env.CI ? 1 : 0,
+	// Serial suite shares one live SQLite webServer DB, so retries would run against mutated state.
+	retries: 0,
 	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
 	use: {
 		baseURL,

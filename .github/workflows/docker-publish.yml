@@ -1,9 +1,8 @@
 name: Publish Multi-Arch Docker Image
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -24,6 +23,16 @@ jobs:
     name: Build & Push (amd64 + arm64)
     runs-on: ubuntu-latest
     steps:
+      - name: Validate release tag format (SemVer)
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Release-Tag '$RELEASE_TAG' entspricht nicht SemVer (erwartet: vMAJOR.MINOR.PATCH, z. B. v1.1.0 oder v1.1.0-rc.1)."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v7
 
@@ -49,11 +58,15 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ steps.repo.outputs.image_name }}
+          flavor: |
+            latest=${{ github.event_name == 'release' && !github.event.release.prerelease && 'auto' || 'false' }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
+            type=semver,pattern={{version}},enable=${{ github.event_name == 'release' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+            type=semver,pattern={{major}},enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+            type=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=ref,event=branch,enable=${{ github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch }}
+            type=sha,prefix=sha-,enable=${{ github.event_name == 'workflow_dispatch' }}
 
       - name: Build and push multi-arch image
         id: push
@@ -62,6 +75,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          # Buildx-Provenance deaktivieren, da im nächsten Schritt eine signierte
+          # GitHub-Build-Provenance-Attestation (Sigstore/SLSA) erzeugt wird.
+          provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

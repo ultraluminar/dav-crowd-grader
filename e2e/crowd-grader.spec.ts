@@ -81,6 +81,10 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		await page.click('#tag-open-btn');
 		await expect(page).toHaveURL(/\/r\/42$/);
 		await expect(page.getByText('Noch keine Bewertungen')).toBeVisible();
+		await expect(page.locator('#member-number-input')).toHaveAttribute(
+			'placeholder',
+			'z. B. 137264 oder 314-00-137264'
+		);
 
 		// Invalid login triggers clear German error & opens login help automatically
 		await page.fill('#member-number-input', '4512');

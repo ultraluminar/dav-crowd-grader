@@ -213,6 +213,7 @@
 		</p>
 		<MemberLoginForm
 			normalization={data.normalization}
+			sectionNumber={data.sectionNumber}
 			onSuccess={async () => {
 				await invalidateAll();
 			}}

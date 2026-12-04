@@ -147,6 +147,7 @@
 			<div class="login-drawer">
 				<MemberLoginForm
 					normalization={data.normalization}
+					sectionNumber={data.sectionNumber}
 					onSuccess={async () => {
 						showLogin = false;
 						await invalidateAll();

@@ -61,7 +61,7 @@ docker run --rm -it ghcr.io/ultraluminar/dav-crowd-grader:latest npm run hash-pa
 
 ### 3. `.env` & `Caddyfile` anpassen und starten
 
-Trage deine Domain in `Caddyfile` sowie in `.env` (`PUBLIC_BASE_URL=https://grad.dav-beispiel.de`, `SECTION_NAME`, `MEMBER_PEPPER`, `VOTE_PEPPER`, `ADMIN_PASSWORD_HASH`, `MAX_TAG_ID`, ggf. `IMPRINT_URL` und `PRIVACY_URL`) ein und starte die Container:
+Trage deine Domain in `Caddyfile` sowie in `.env` (`PUBLIC_BASE_URL=https://grad.dav-beispiel.de`, `SECTION_NAME`, `SECTION_NUMBER`, `MEMBER_PEPPER`, `VOTE_PEPPER`, `ADMIN_PASSWORD_HASH`, `MAX_TAG_ID`, ggf. `IMPRINT_URL` und `PRIVACY_URL`) ein und starte die Container:
 
 ```bash
 docker compose up -d

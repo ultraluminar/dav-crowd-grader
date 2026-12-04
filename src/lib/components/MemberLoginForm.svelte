@@ -7,11 +7,15 @@
 
 	interface Props {
 		normalization: MemberNormalizationConfig;
+		sectionNumber?: string;
 		onSuccess: () => void | Promise<void>;
 		compact?: boolean;
 	}
 
-	let { normalization, onSuccess, compact = false }: Props = $props();
+	let { normalization, sectionNumber = '123', onSuccess, compact = false }: Props = $props();
+
+	const EXAMPLE_MEMBER_SUFFIX = '137264';
+	const exampleFullMemberNumber = $derived(`${sectionNumber}-00-${EXAMPLE_MEMBER_SUFFIX}`);
 
 	let memberNumber = $state('');
 	let lastName = $state('');
@@ -38,8 +42,7 @@
 		if (!hashed.ok) {
 			if (hashed.error === 'invalid_number') {
 				invalidField = 'number';
-				errorMessage =
-					'Bitte gib die letzten Ziffern deiner DAV-Mitgliedsnummer ein (z. B. 4512 oder 123-00-004512).';
+				errorMessage = `Bitte gib die letzten Ziffern deiner DAV-Mitgliedsnummer ein (z. B. ${EXAMPLE_MEMBER_SUFFIX} oder ${exampleFullMemberNumber}).`;
 				numberInputEl?.focus();
 			} else if (hashed.error === 'invalid_lastname') {
 				invalidField = 'lastname';
@@ -97,7 +100,7 @@
 				autocomplete="off"
 				class="input mono"
 				class:input-invalid={invalidField === 'number' || invalidField === 'both'}
-				placeholder="z. B. 4512 oder 123-00-004512"
+				placeholder={`z. B. ${EXAMPLE_MEMBER_SUFFIX} oder ${exampleFullMemberNumber}`}
 				aria-invalid={invalidField === 'number' || invalidField === 'both'}
 				aria-describedby={errorMessage ? 'member-login-error' : undefined}
 				bind:value={memberNumber}
@@ -163,8 +166,8 @@
 		<ul>
 			<li>
 				<strong>Mitgliedsnummer:</strong> Es reichen die letzten Ziffern (z. B.
-				<code class="mono">4512</code> statt <code class="mono">123-00-004512</code> – führende Nullen
-				werden ignoriert).
+				<code class="mono">{EXAMPLE_MEMBER_SUFFIX}</code> statt
+				<code class="mono">{exampleFullMemberNumber}</code> – führende Nullen werden ignoriert).
 			</li>
 			<li>
 				<strong>Schreibweise:</strong> Umlaute (<code class="mono">ü</code>/<code class="mono">

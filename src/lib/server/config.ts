@@ -11,6 +11,7 @@ export interface AppConfig {
 	publicOrigin: string;
 	isHttps: boolean;
 	sectionName: string;
+	sectionNumber: string;
 	memberPepper: string;
 	votePepper: string;
 	adminPasswordHash: string;
@@ -72,6 +73,17 @@ function parseOptionalLink(raw: string | undefined, name: string): string | null
 	throw new Error(
 		`Ungültige URL für ${name}: "${raw}" (erlaubt: https://, http:// oder relativer Pfad)`
 	);
+}
+
+function parseSectionNumber(raw: string | undefined): string {
+	if (!raw || raw.trim() === '') return '123';
+	const trimmed = raw.trim();
+	if (!/^\d{3}$/.test(trimmed)) {
+		throw new Error(
+			`Ungültiger Wert für SECTION_NUMBER: "${raw}" (erwartet genau 3 Ziffern, z. B. 123)`
+		);
+	}
+	return trimmed;
 }
 
 function isPlaceholderSecret(value: string | undefined): boolean {
@@ -164,6 +176,7 @@ export function loadConfig(source: Record<string, string | undefined>): AppConfi
 		publicOrigin: parsedUrl.origin,
 		isHttps: parsedUrl.protocol === 'https:',
 		sectionName: (source.SECTION_NAME ?? 'DAV Sektion').trim() || 'DAV Sektion',
+		sectionNumber: parseSectionNumber(source.SECTION_NUMBER),
 		memberPepper,
 		votePepper,
 		adminPasswordHash,

@@ -248,6 +248,7 @@ Alle sektionsspezifischen Einstellungen werden per Umgebungsvariablen gesteuert:
 | --- | :---: | --- | --- |
 | `PUBLIC_BASE_URL` | Ja | `https://grad.dav-beispiel.de` | Basis-URL für QR-Code-Generierung & Origin-Checks |
 | `SECTION_NAME` | Ja | `DAV Sektion Musterstadt` | Anzeigename im Header |
+| `SECTION_NUMBER` | Nein | `123` | 3-stellige DAV-Sektionsnummer (für Eingabehinweise im Login-Formular) |
 | `MEMBER_PEPPER` | Ja | *(64-Zeichen Zufalls-Hex)* | Geheimer HMAC-Key für `allowed_members` (niemals ändern ohne Re-Sync!) |
 | `VOTE_PEPPER` | Ja | *(64-Zeichen Zufalls-Hex)* | Geheimer HMAC-Key für `voter_key` in `votes` |
 | `ADMIN_PASSWORD_HASH` | Ja | *(Argon2id/scrypt-Hash)* | Hash des zentralen Admin-Passworts |

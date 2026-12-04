@@ -31,6 +31,7 @@ const child = spawn(process.execPath, ['build/index.js'], {
 		PUBLIC_BASE_URL: BASE_URL,
 		ORIGIN: BASE_URL,
 		SECTION_NAME: 'DAV Sektion Musterstadt',
+		SECTION_NUMBER: process.env.E2E_SECTION_NUMBER || '314',
 		DATABASE_PATH: DB_PATH,
 		MEMBER_PEPPER: '1'.repeat(64),
 		VOTE_PEPPER: '2'.repeat(64),

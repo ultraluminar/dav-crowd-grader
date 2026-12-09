@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import GradeHistogram from '#lib/components/GradeHistogram.svelte';
 	import GradePicker from '#lib/components/GradePicker.svelte';
+	import MedianInfoModal from '#lib/components/MedianInfoModal.svelte';
 	import MemberLoginForm from '#lib/components/MemberLoginForm.svelte';
 	import { formatGermanDate } from '#lib/shared/format.js';
 	import type { GradeStats } from '#lib/shared/uiaa.js';
@@ -14,10 +15,12 @@
 	let userGradeIndex = $derived(data.userGradeIndex);
 	let busy = $state(false);
 	let feedback = $state<{ type: 'success' | 'error'; text: string } | null>(null);
+	let medianModalOpen = $state(false);
 
 	$effect(() => {
 		void data.tagId;
 		feedback = null;
+		medianModalOpen = false;
 	});
 
 	async function handleSaveVote(gradeIndex: number) {
@@ -137,7 +140,32 @@
 	{:else}
 		<div class="metrics-grid">
 			<div class="metric-tile metric-primary">
-				<span class="metric-label">Median</span>
+				<div class="metric-label-row">
+					<span class="metric-label">Median</span>
+					<button
+						id="median-info-btn"
+						type="button"
+						class="info-dot-btn"
+						aria-label="Was ist der Median? Erklärung öffnen"
+						aria-haspopup="dialog"
+						aria-controls="median-info-dialog"
+						onclick={() => {
+							medianModalOpen = true;
+						}}
+					>
+						<svg class="info-dot-icon" viewBox="0 0 18 18" aria-hidden="true">
+							<circle cx="9" cy="9" r="7.75" fill="none" stroke="currentColor" stroke-width="1.5" />
+							<circle cx="9" cy="5.5" r="1.05" fill="currentColor" />
+							<path
+								d="M9 8.2v4.3"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.6"
+								stroke-linecap="round"
+							/>
+						</svg>
+					</button>
+				</div>
 				<span id="median-value" class="metric-value mono">{stats.medianLabel}</span>
 				<span class="metric-foot">
 					{stats.medianTendency ?? 'Robuster Mittelwert'}
@@ -221,6 +249,13 @@
 	{/if}
 </section>
 
+<MedianInfoModal
+	open={medianModalOpen}
+	onClose={() => {
+		medianModalOpen = false;
+	}}
+/>
+
 <style>
 	.route-topbar {
 		display: flex;
@@ -297,6 +332,13 @@
 		border-color: var(--brand-border);
 	}
 
+	.metric-label-row {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.3rem;
+	}
+
 	.metric-label {
 		font-size: 0.78rem;
 		font-weight: 700;
@@ -307,6 +349,49 @@
 
 	.metric-primary .metric-label {
 		color: var(--brand);
+	}
+
+	.info-dot-btn {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 18px;
+		height: 18px;
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius-pill);
+		background: transparent;
+		color: var(--brand);
+		cursor: pointer;
+		flex-shrink: 0;
+		transition:
+			background-color 140ms ease,
+			color 140ms ease,
+			transform 100ms ease;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.info-dot-btn::after {
+		content: '';
+		position: absolute;
+		inset: -11px;
+		border-radius: var(--radius-pill);
+	}
+
+	.info-dot-btn:hover {
+		background: var(--bg-surface);
+		color: var(--brand-hover);
+	}
+
+	.info-dot-btn:active {
+		transform: scale(0.92);
+	}
+
+	.info-dot-icon {
+		width: 16px;
+		height: 16px;
+		display: block;
 	}
 
 	.metric-value {

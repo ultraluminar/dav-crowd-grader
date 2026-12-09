@@ -1299,6 +1299,10 @@
 			</section>
 		</div>
 	{/if}
+
+	<p id="admin-app-version" class="admin-version">
+		DAV Crowd Grader <span class="mono">{data.appVersion}</span>
+	</p>
 {/if}
 
 <style>
@@ -1306,6 +1310,13 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.95rem;
+	}
+
+	.admin-version {
+		margin: 0.25rem 0 0;
+		text-align: center;
+		font-size: 0.8rem;
+		color: var(--text-muted);
 	}
 
 	.admin-login-card {

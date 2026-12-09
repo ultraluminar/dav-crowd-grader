@@ -9,6 +9,7 @@ export const load: LayoutServerLoad = ({ locals }) => {
 
 	return {
 		sectionName: config.sectionName,
+		sectionNumber: config.sectionNumber,
 		maxTagId: config.maxTagId,
 		imprintUrl: config.imprintUrl,
 		privacyUrl: config.privacyUrl,

@@ -86,7 +86,7 @@ docker compose exec -T crowd-grader sqlite3 /data/crowd-grader.sqlite \
 1. **Secrets generieren:**
    * Zwei zufällige 32-Byte-Hex-Strings für `MEMBER_PEPPER` und `VOTE_PEPPER` erzeugen (`openssl rand -hex 32`).
    * Starkes Admin-Passwort wählen und Hash für `ADMIN_PASSWORD_HASH` erzeugen (`docker run --rm -it ghcr.io/ultraluminar/dav-crowd-grader:latest npm run hash-password` oder lokal `npm run hash-password`).
-2. **Konfiguration ausfüllen:** `.env` mit `PUBLIC_BASE_URL`, `SECTION_NAME`, `MAX_TAG_ID`, `IMPRINT_URL`, `PRIVACY_URL` befüllen und Container starten (`docker compose up -d`).
+2. **Konfiguration ausfüllen:** `.env` mit `PUBLIC_BASE_URL`, `SECTION_NAME`, `SECTION_NUMBER` (optional, 3-stellig, Standard `123`), `MAX_TAG_ID`, `IMPRINT_URL`, `PRIVACY_URL` befüllen und Container starten (`docker compose up -d`).
 3. **Ersten Mitglieder-Sync durchführen:** Unter `/admin` anmelden und den CSV-Export aus der Vereinsverwaltung per Drag & Drop einspielen (siehe Abschnitt 3.3).
 4. **QR-Sticker drucken & kleben:**
    * Im Admin-Tab **QR-Sticker-Generator** den benötigten Bereich eingeben (z. B. `1` bis `120`).

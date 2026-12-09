@@ -11,6 +11,7 @@ describe('loadConfig', () => {
 		expect(cfg.grades[cfg.grades.length - 1]).toBe('10+');
 		expect(cfg.minConfidenceVotes).toBe(3);
 		expect(cfg.memberIdMode).toBe('last_segment');
+		expect(cfg.sectionNumber).toBe('123');
 		expect(cfg.xffDepth).toBe(1);
 	});
 
@@ -40,6 +41,7 @@ describe('loadConfig', () => {
 			NODE_ENV: 'production',
 			PUBLIC_BASE_URL: 'https://grad.dav-beispiel.de/',
 			SECTION_NAME: 'DAV Sektion Beispiel',
+			SECTION_NUMBER: '042',
 			MEMBER_PEPPER: 'a'.repeat(64),
 			VOTE_PEPPER: 'b'.repeat(64),
 			ADMIN_PASSWORD_HASH: adminHash,
@@ -48,11 +50,12 @@ describe('loadConfig', () => {
 		});
 		expect(valid.isHttps).toBe(true);
 		expect(valid.publicBaseUrl).toBe('https://grad.dav-beispiel.de');
+		expect(valid.sectionNumber).toBe('042');
 		expect(valid.imprintUrl).toBe('https://dav-beispiel.de/impressum');
 		expect(valid.privacyUrl).toBe('/datenschutz');
 	});
 
-	it('rejects javascript: URLs, protocol-relative URLs, and trailing garbage in integers', () => {
+	it('rejects javascript: URLs, protocol-relative URLs, trailing garbage in integers, and invalid section numbers', () => {
 		expect(() =>
 			loadConfig({
 				NODE_ENV: 'test',
@@ -73,5 +76,14 @@ describe('loadConfig', () => {
 				MAX_TAG_ID: '150abc'
 			})
 		).toThrow(/MAX_TAG_ID/);
+
+		for (const badSectionNumber of ['42', '1234', '12a']) {
+			expect(() =>
+				loadConfig({
+					NODE_ENV: 'test',
+					SECTION_NUMBER: badSectionNumber
+				})
+			).toThrow(/SECTION_NUMBER/);
+		}
 	});
 });

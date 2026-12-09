@@ -1,6 +1,12 @@
+import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'e2e-dav-admin-2026';
+const PACKAGE_VERSION = (
+	JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+		version: string;
+	}
+).version;
 
 async function gotoHydrated(page: Page, path: string): Promise<void> {
 	await page.goto(path);
@@ -24,9 +30,11 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		});
 
 		await gotoHydrated(page, '/admin');
+		await expect(page.locator('#admin-app-version')).toHaveCount(0);
 		await page.fill('#admin-password-input', ADMIN_PASSWORD);
 		await page.click('#admin-login-submit');
 		await expect(page.getByRole('heading', { name: 'Verwaltung', exact: true })).toBeVisible();
+		await expect(page.locator('#admin-app-version')).toContainText(`v${PACKAGE_VERSION}`);
 
 		await page.click('#tab-members');
 		await expect(page.locator('#panel-members')).toBeVisible();
@@ -81,6 +89,10 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		await page.click('#tag-open-btn');
 		await expect(page).toHaveURL(/\/r\/42$/);
 		await expect(page.getByText('Noch keine Bewertungen')).toBeVisible();
+		await expect(page.locator('#member-number-input')).toHaveAttribute(
+			'placeholder',
+			'z. B. 137264 oder 314-00-137264'
+		);
 
 		// Invalid login triggers clear German error & opens login help automatically
 		await page.fill('#member-number-input', '4512');
@@ -114,6 +126,18 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		await expect(page.locator('#median-value')).toHaveText('7-');
 		await expect(page.locator('#mean-value')).toHaveText('7-');
 		await expect(page.getByText('Vorläufige Einschätzung:')).toBeVisible();
+
+		// Open & close kid-friendly Median info modal via info button, Escape key, and X button
+		await page.click('#median-info-btn');
+		await expect(page.locator('#median-info-dialog')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Was ist der Median?' })).toBeVisible();
+		await expect(page.locator('#median-info-dialog svg.median-svg')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.locator('#median-info-dialog')).toBeHidden();
+		await page.click('#median-info-btn');
+		await expect(page.locator('#median-info-dialog')).toBeVisible();
+		await page.click('#median-modal-close-btn');
+		await expect(page.locator('#median-info-dialog')).toBeHidden();
 
 		// Reload verifies persistent session cookie & saved vote
 		await reloadHydrated(page);

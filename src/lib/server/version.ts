@@ -1,4 +1,4 @@
-import pkg from '../../../package.json';
+import { version } from '../../../package.json';
 
 /**
  * Formats a semver string from package.json into a clean display label (e.g. "1.2.0" -> "v1.2.0").
@@ -10,5 +10,5 @@ export function formatAppVersion(raw: string | null | undefined): string {
 }
 
 export function getAppVersion(): string {
-	return formatAppVersion(pkg.version);
+	return formatAppVersion(version);
 }

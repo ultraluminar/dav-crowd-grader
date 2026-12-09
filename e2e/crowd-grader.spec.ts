@@ -127,11 +127,15 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		await expect(page.locator('#mean-value')).toHaveText('7-');
 		await expect(page.getByText('Vorläufige Einschätzung:')).toBeVisible();
 
-		// Open & close kid-friendly Median info modal via info button next to "Median"
+		// Open & close kid-friendly Median info modal via info button, Escape key, and X button
 		await page.click('#median-info-btn');
 		await expect(page.locator('#median-info-dialog')).toBeVisible();
 		await expect(page.getByRole('heading', { name: 'Was ist der Median?' })).toBeVisible();
 		await expect(page.locator('#median-info-dialog svg.median-svg')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.locator('#median-info-dialog')).toBeHidden();
+		await page.click('#median-info-btn');
+		await expect(page.locator('#median-info-dialog')).toBeVisible();
 		await page.click('#median-modal-close-btn');
 		await expect(page.locator('#median-info-dialog')).toBeHidden();
 

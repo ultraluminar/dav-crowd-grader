@@ -375,7 +375,7 @@
 	.info-dot-btn::after {
 		content: '';
 		position: absolute;
-		inset: -11px;
+		inset: -13px;
 		border-radius: var(--radius-pill);
 	}
 

@@ -30,9 +30,8 @@
 	class="median-dialog"
 	aria-labelledby="median-modal-title"
 	aria-describedby="median-modal-desc"
-	oncancel={(event) => {
-		event.preventDefault();
-		onClose();
+	onclose={() => {
+		if (open) onClose();
 	}}
 	onclick={handleBackdropClick}
 >

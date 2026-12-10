@@ -137,6 +137,19 @@ export function buildTagUrl(baseUrl: string, tagId: number): string {
 	return `${cleanBase}/r/${tagId}`;
 }
 
+export interface QrMatrixRun {
+	row: number;
+	col: number;
+	length: number;
+}
+
+export interface QrMatrixData {
+	moduleCount: number;
+	quietZone: number;
+	viewBoxSize: number;
+	runs: QrMatrixRun[];
+}
+
 export interface QrSvgData {
 	moduleCount: number;
 	quietZone: number;
@@ -145,15 +158,15 @@ export interface QrSvgData {
 }
 
 /**
- * Generates a crisp vector SVG path for a QR code using Error Correction Level H (30% damage tolerance),
- * ideal for gym route tags exposed to chalk, shoes, and scratches.
+ * Generates horizontal dark-module runs for a QR code using Error Correction Level H
+ * (30% damage tolerance), shared by SVG and vector PDF renderers.
  */
-export function generateQrSvgPath(text: string, quietZone: number = 3): QrSvgData {
+export function generateQrMatrix(text: string, quietZone: number = 3): QrMatrixData {
 	const qr = QRCode.create(text, { errorCorrectionLevel: 'H' });
 	const size = qr.modules.size;
 	const data = qr.modules.data;
 
-	const segments: string[] = [];
+	const runs: QrMatrixRun[] = [];
 	for (let row = 0; row < size; row++) {
 		let col = 0;
 		while (col < size) {
@@ -162,8 +175,7 @@ export function generateQrSvgPath(text: string, quietZone: number = 3): QrSvgDat
 				while (col < size && data[row * size + col]) {
 					col++;
 				}
-				const runLength = col - startCol;
-				segments.push(`M${startCol + quietZone} ${row + quietZone}h${runLength}v1h-${runLength}z`);
+				runs.push({ row, col: startCol, length: col - startCol });
 			} else {
 				col++;
 			}
@@ -174,7 +186,28 @@ export function generateQrSvgPath(text: string, quietZone: number = 3): QrSvgDat
 		moduleCount: size,
 		quietZone,
 		viewBoxSize: size + quietZone * 2,
-		pathData: segments.join('')
+		runs
+	};
+}
+
+/**
+ * Generates a crisp vector SVG path for a QR code using Error Correction Level H (30% damage tolerance),
+ * ideal for gym route tags exposed to chalk, shoes, and scratches.
+ */
+export function generateQrSvgPath(text: string, quietZone: number = 3): QrSvgData {
+	const matrix = generateQrMatrix(text, quietZone);
+	const pathData = matrix.runs
+		.map(
+			(run) =>
+				`M${run.col + matrix.quietZone} ${run.row + matrix.quietZone}h${run.length}v1h-${run.length}z`
+		)
+		.join('');
+
+	return {
+		moduleCount: matrix.moduleCount,
+		quietZone: matrix.quietZone,
+		viewBoxSize: matrix.viewBoxSize,
+		pathData
 	};
 }
 

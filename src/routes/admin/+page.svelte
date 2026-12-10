@@ -28,6 +28,20 @@
 		QR_PRINT_PRESETS,
 		type QrPresetId
 	} from '#lib/shared/qr.js';
+	import {
+		buildTagRange,
+		clampHoldClearanceMm,
+		DEFAULT_HOLD_CLEARANCE_MM,
+		DEFAULT_ROUTE_SIGN_CAPTION,
+		deriveRouteSignSectionSubtitle,
+		MAX_HOLD_CLEARANCE_MM,
+		MAX_ROUTE_SIGN_BATCH,
+		MAX_ROUTE_SIGN_CAPTION_LENGTH,
+		MAX_ROUTE_SIGN_SECTION_LENGTH,
+		MIN_HOLD_CLEARANCE_MM,
+		parseTagSelectionInput,
+		type RouteSignSelectionMode
+	} from '#lib/shared/route-sign.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -101,6 +115,45 @@
 	let hashSummary = $state<CsvPreHashSummary | null>(null);
 	let syncBusy = $state(false);
 	let syncFeedback = $state<{ type: 'success' | 'error'; text: string } | null>(null);
+
+	// Print & signs tab sub-mode
+	let printTool = $state<'signs' | 'stickers'>('signs');
+
+	// A6 route signs quick-launch state
+	let signMode = $state<RouteSignSelectionMode>('range');
+	let signFrom = $state(1);
+	let signTo = $derived(Math.min(data.maxTagId, 20));
+	let signTagsInput = $state('');
+	let signSectionSubtitle = $derived(deriveRouteSignSectionSubtitle(data.sectionName));
+	let signBaseUrl = $derived(data.authenticated ? data.publicBaseUrl : '');
+	let signCaption = $state(DEFAULT_ROUTE_SIGN_CAPTION);
+	let signClearanceMm = $state(DEFAULT_HOLD_CLEARANCE_MM);
+
+	const signRange = $derived.by(() => {
+		if (!Number.isFinite(signFrom) || !Number.isFinite(signTo)) return null;
+		const from = Math.floor(signFrom);
+		const to = Math.floor(signTo);
+		if (from < 1 || from > data.maxTagId || to < from || to > data.maxTagId) {
+			return null;
+		}
+		const requestedCount = to - from + 1;
+		const effectiveTo = Math.min(to, from + MAX_ROUTE_SIGN_BATCH - 1);
+		const tagIds = buildTagRange(from, to, data.maxTagId, MAX_ROUTE_SIGN_BATCH);
+		return {
+			from,
+			to,
+			effectiveTo,
+			requestedCount,
+			tagIds,
+			exceedsBatch: requestedCount > MAX_ROUTE_SIGN_BATCH
+		};
+	});
+	const signListValidation = $derived(
+		parseTagSelectionInput(signTagsInput, data.maxTagId, MAX_ROUTE_SIGN_BATCH)
+	);
+	const signSelectedCount = $derived(
+		signMode === 'list' ? signListValidation.tagIds.length : (signRange?.tagIds.length ?? 0)
+	);
 
 	// QR sticker quick-launch state
 	let qrFrom = $state(1);
@@ -396,6 +449,30 @@
 		}
 	}
 
+	async function handleOpenRouteSigns(event: SubmitEvent) {
+		event.preventDefault();
+		if (signSelectedCount === 0) return;
+
+		const entries: Array<[string, string]> = [['mode', signMode]];
+		if (signMode === 'range' && signRange) {
+			entries.push(['from', String(signRange.from)], ['to', String(signRange.effectiveTo)]);
+		} else if (signMode === 'list') {
+			entries.push(['tags', signListValidation.tagIds.join(',')]);
+		}
+		if (signBaseUrl.trim()) {
+			entries.push(['baseUrl', signBaseUrl.trim()]);
+		}
+		entries.push(['section', signSectionSubtitle.trim()]);
+		entries.push(['caption', signCaption.trim()]);
+		entries.push(['clearance', String(clampHoldClearanceMm(signClearanceMm))]);
+
+		const query = entries
+			.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+			.join('&');
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		await goto(`${resolve('/admin/route-signs')}?${query}`);
+	}
+
 	async function handleOpenQrPrint(event: SubmitEvent) {
 		event.preventDefault();
 		if (!qrRange) return;
@@ -543,7 +620,8 @@
 	<section class="card admin-login-card">
 		<h1 class="card-title">Admin-Verwaltung</h1>
 		<p class="card-subtitle">
-			Für Umschraub-Resets, QR-Sticker-Druck und die Aktualisierung der gehashten Mitgliederliste.
+			Für Umschraub-Resets, Routenschilder- &amp; QR-Sticker-Druck sowie die Aktualisierung der
+			gehashten Mitgliederliste.
 		</p>
 
 		<form class="stack" onsubmit={handleAdminLogin}>
@@ -639,7 +717,7 @@
 			}}
 			onkeydown={(e) => handleTabKeydown(e, 2)}
 		>
-			QR-Sticker
+			Druck &amp; Schilder
 		</button>
 	</div>
 
@@ -1177,126 +1255,360 @@
 		</div>
 	{:else}
 		<div id="panel-qr" class="stack" role="tabpanel" aria-labelledby="tab-qr">
-			<section class="card stack">
-				<div class="row-between">
-					<div>
-						<h2 class="card-title">QR-Sticker-Generator</h2>
-						<p class="card-subtitle">
-							Erzeugt druckfertige A4-Bögen (PDF/Druck) mit QR-Code (Fehlerkorrektur H) und
-							Schild-Nummer <span class="mono">#01…#{data.maxTagId}</span>.
-						</p>
-					</div>
-					{#if qrStickerCount > 0}
-						<span class="chip chip-brand mono">
-							{qrStickerCount} Sticker · {qrPageCount}
-							{qrPageCount === 1 ? 'Seite' : 'Seiten'}
-						</span>
-					{/if}
-				</div>
+			<div class="sub-switch" role="group" aria-label="Druckart wählen">
+				<button
+					id="print-tool-signs"
+					type="button"
+					class="sub-switch-btn"
+					class:active={printTool === 'signs'}
+					aria-pressed={printTool === 'signs'}
+					onclick={() => {
+						printTool = 'signs';
+					}}
+				>
+					Routenschilder (A6)
+				</button>
+				<button
+					id="print-tool-stickers"
+					type="button"
+					class="sub-switch-btn"
+					class:active={printTool === 'stickers'}
+					aria-pressed={printTool === 'stickers'}
+					onclick={() => {
+						printTool = 'stickers';
+					}}
+				>
+					QR-Sticker (A4)
+				</button>
+			</div>
 
-				<form class="stack" onsubmit={handleOpenQrPrint}>
-					<div class="column-grid">
+			{#if printTool === 'signs'}
+				<section class="card stack">
+					<div class="row-between">
+						<div>
+							<h2 class="card-title">Routenschild-Generator (DIN A6)</h2>
+							<p class="card-subtitle">
+								Erzeugt druckfertige DIN-A6-Routenschilder (1 Schild pro PDF-Seite) mit freiem
+								Griffbereich oben, DAV-Logo, weißen Edding-Feldern (Einstieg, Schrauber,
+								Schwierigkeit) und QR-Code.
+							</p>
+						</div>
+						{#if signSelectedCount > 0}
+							<span class="chip chip-brand mono">
+								{signSelectedCount}
+								{signSelectedCount === 1 ? 'Schild' : 'Schilder'} · {signSelectedCount}
+								{signSelectedCount === 1 ? 'A6-Seite' : 'A6-Seiten'}
+							</span>
+						{/if}
+					</div>
+
+					<div class="sub-switch" role="group" aria-label="Auswahlart der Schild-Nummern">
+						<button
+							id="admin-sign-mode-range"
+							type="button"
+							class="sub-switch-btn"
+							class:active={signMode === 'range'}
+							aria-pressed={signMode === 'range'}
+							onclick={() => {
+								signMode = 'range';
+							}}
+						>
+							Bereich (Von–Bis)
+						</button>
+						<button
+							id="admin-sign-mode-list"
+							type="button"
+							class="sub-switch-btn"
+							class:active={signMode === 'list'}
+							aria-pressed={signMode === 'list'}
+							onclick={() => {
+								signMode = 'list';
+							}}
+						>
+							Einzelnummern
+						</button>
+					</div>
+
+					<form class="stack" onsubmit={handleOpenRouteSigns}>
+						{#if signMode === 'range'}
+							<div class="column-grid">
+								<div class="field">
+									<label for="admin-sign-from">Von Schild #</label>
+									<input
+										id="admin-sign-from"
+										type="number"
+										min="1"
+										max={data.maxTagId}
+										class="input mono"
+										bind:value={signFrom}
+										required
+									/>
+								</div>
+
+								<div class="field">
+									<label for="admin-sign-to">Bis Schild #</label>
+									<input
+										id="admin-sign-to"
+										type="number"
+										min={Number.isFinite(signFrom) && signFrom >= 1
+											? Math.min(Math.floor(signFrom), data.maxTagId)
+											: 1}
+										max={data.maxTagId}
+										class="input mono"
+										bind:value={signTo}
+										required
+									/>
+								</div>
+							</div>
+
+							{#if !signRange}
+								<p class="field-error" role="alert">
+									Bitte einen gültigen Bereich zwischen <span class="mono">#1</span> und
+									<span class="mono">#{data.maxTagId}</span> angeben (Von ≤ Bis).
+								</p>
+							{:else if signRange.exceedsBatch}
+								<div class="banner banner-amber" role="status">
+									Pro Drucklauf werden maximal <strong>{MAX_ROUTE_SIGN_BATCH} Schilder</strong>
+									erzeugt. Es werden zunächst die Schilder
+									<strong class="mono">
+										{formatTagDisplayNumber(signRange.from)}–{formatTagDisplayNumber(
+											signRange.effectiveTo
+										)}
+									</strong>
+									geöffnet.
+								</div>
+							{/if}
+						{:else}
+							<div class="field">
+								<label for="admin-sign-tags">
+									Schild-Nummern (Komma, Leerzeichen oder Bereiche)
+								</label>
+								<input
+									id="admin-sign-tags"
+									type="text"
+									class="input mono"
+									placeholder="z. B. 4, 17, 42 oder 3, 10-14, 28"
+									bind:value={signTagsInput}
+									required
+								/>
+								<p class="field-hint">
+									Ideal zum gezielten Nachdruck einzelner beschädigter Schilder (<span class="mono">
+										1–{data.maxTagId}
+									</span>).
+								</p>
+								{#if signListValidation.invalidTokens.length > 0 || signListValidation.outOfRangeTokens.length > 0}
+									<p class="field-error" role="alert">
+										{#if signListValidation.invalidTokens.length > 0}
+											Ungültige Einträge:
+											<code class="mono">
+												{signListValidation.invalidTokens.slice(0, 6).join(', ')}
+											</code>.
+										{/if}
+										{#if signListValidation.outOfRangeTokens.length > 0}
+											Außerhalb von 1–{data.maxTagId}:
+											<code class="mono">
+												{signListValidation.outOfRangeTokens.slice(0, 6).join(', ')}
+											</code>.
+										{/if}
+									</p>
+								{/if}
+								{#if signListValidation.truncatedCount > 0}
+									<div class="banner banner-amber" role="status">
+										Pro Drucklauf werden maximal <strong>{MAX_ROUTE_SIGN_BATCH} Schilder</strong>
+										erzeugt ({signListValidation.truncatedCount} weitere Nummern wurden abgeschnitten).
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						<div class="column-grid">
+							<div class="field">
+								<label for="admin-sign-section">Sektionsname unter DAV-Logo</label>
+								<input
+									id="admin-sign-section"
+									type="text"
+									maxlength={MAX_ROUTE_SIGN_SECTION_LENGTH}
+									class="input"
+									placeholder="z. B. Sektion Musterstadt"
+									bind:value={signSectionSubtitle}
+								/>
+							</div>
+
+							<div class="field">
+								<label for="admin-sign-clearance">Griff-Freiraum oben (mm)</label>
+								<input
+									id="admin-sign-clearance"
+									type="number"
+									min={MIN_HOLD_CLEARANCE_MM}
+									max={MAX_HOLD_CLEARANCE_MM}
+									step="1"
+									class="input mono"
+									bind:value={signClearanceMm}
+								/>
+							</div>
+						</div>
+
 						<div class="field">
-							<label for="admin-qr-from">Von Schild #</label>
+							<label for="admin-sign-baseurl">Basis-URL im QR-Code</label>
 							<input
-								id="admin-qr-from"
-								type="number"
-								min="1"
-								max={data.maxTagId}
+								id="admin-sign-baseurl"
+								type="url"
+								maxlength={MAX_QR_BASE_URL_LENGTH}
 								class="input mono"
-								bind:value={qrFrom}
+								bind:value={signBaseUrl}
 								required
 							/>
 						</div>
 
 						<div class="field">
-							<label for="admin-qr-to">Bis Schild #</label>
+							<label for="admin-sign-caption">Hinweis unter QR-Code (optional)</label>
 							<input
-								id="admin-qr-to"
-								type="number"
-								min={Number.isFinite(qrFrom) && qrFrom >= 1
-									? Math.min(Math.floor(qrFrom), data.maxTagId)
-									: 1}
-								max={data.maxTagId}
-								class="input mono"
-								bind:value={qrTo}
-								required
+								id="admin-sign-caption"
+								type="text"
+								maxlength={MAX_ROUTE_SIGN_CAPTION_LENGTH}
+								class="input"
+								placeholder="z. B. Grad bewerten & ansehen"
+								bind:value={signCaption}
 							/>
 						</div>
-					</div>
 
-					{#if !qrRange}
-						<p class="field-error" role="alert">
-							Bitte einen gültigen Bereich zwischen <span class="mono">#1</span> und
-							<span class="mono">#{data.maxTagId}</span> angeben (Von ≤ Bis).
-						</p>
-					{:else if qrRange.exceedsBatch}
-						<div class="banner banner-amber" role="status">
-							Pro Drucklauf werden maximal <strong>{MAX_QR_PRINT_BATCH} Sticker</strong> erzeugt. Es
-							werden zunächst die Schilder
-							<strong class="mono">
-								{formatTagDisplayNumber(qrRange.from)}–{formatTagDisplayNumber(qrRange.effectiveTo)}
-							</strong>
-							geöffnet.
+						<button
+							id="open-route-signs-btn"
+							type="submit"
+							class="btn btn-primary btn-block"
+							disabled={signSelectedCount === 0}
+						>
+							{signSelectedCount > 0
+								? `A6-Vorschau & PDF öffnen (${signSelectedCount} ${signSelectedCount === 1 ? 'Schild' : 'Schilder'})`
+								: 'A6-Vorschau & PDF öffnen'}
+						</button>
+					</form>
+				</section>
+			{:else}
+				<section class="card stack">
+					<div class="row-between">
+						<div>
+							<h2 class="card-title">QR-Sticker-Generator (A4)</h2>
+							<p class="card-subtitle">
+								Erzeugt druckfertige A4-Bögen (PDF/Druck) mit QR-Code (Fehlerkorrektur H) und
+								Schild-Nummer <span class="mono">#01…#{data.maxTagId}</span>.
+							</p>
 						</div>
-					{/if}
-
-					<div class="field">
-						<label for="admin-qr-preset">Druckformat (A4)</label>
-						<select id="admin-qr-preset" class="select" bind:value={qrPresetId}>
-							<optgroup label="Selbst-Zuschnitt & Laminieren">
-								{#each cutPresets as p (p.id)}
-									<option value={p.id}>{p.name}</option>
-								{/each}
-							</optgroup>
-							<optgroup label="A4-Klebeetiketten-Bögen">
-								{#each labelPresets as p (p.id)}
-									<option value={p.id}>{p.name}</option>
-								{/each}
-							</optgroup>
-						</select>
-						<p class="field-hint">{selectedQrPreset.description}</p>
+						{#if qrStickerCount > 0}
+							<span class="chip chip-brand mono">
+								{qrStickerCount} Sticker · {qrPageCount}
+								{qrPageCount === 1 ? 'Seite' : 'Seiten'}
+							</span>
+						{/if}
 					</div>
 
-					<div class="field">
-						<label for="admin-qr-baseurl">Basis-URL</label>
-						<input
-							id="admin-qr-baseurl"
-							type="url"
-							maxlength={MAX_QR_BASE_URL_LENGTH}
-							class="input mono"
-							bind:value={qrBaseUrl}
-							required
-						/>
-						<p class="field-hint">
-							Möglichst kurze Domain verwenden – weniger QR-Pixel scannen bei Hallenlicht schneller.
-						</p>
-					</div>
+					<form class="stack" onsubmit={handleOpenQrPrint}>
+						<div class="column-grid">
+							<div class="field">
+								<label for="admin-qr-from">Von Schild #</label>
+								<input
+									id="admin-qr-from"
+									type="number"
+									min="1"
+									max={data.maxTagId}
+									class="input mono"
+									bind:value={qrFrom}
+									required
+								/>
+							</div>
 
-					<div class="field">
-						<label for="admin-qr-caption">Zusatzzeile auf Sticker (optional)</label>
-						<input
-							id="admin-qr-caption"
-							type="text"
-							maxlength="32"
-							class="input"
-							placeholder="z. B. Route bewerten (leer = maximale Lesbarkeit)"
-							bind:value={qrCaption}
-						/>
-					</div>
+							<div class="field">
+								<label for="admin-qr-to">Bis Schild #</label>
+								<input
+									id="admin-qr-to"
+									type="number"
+									min={Number.isFinite(qrFrom) && qrFrom >= 1
+										? Math.min(Math.floor(qrFrom), data.maxTagId)
+										: 1}
+									max={data.maxTagId}
+									class="input mono"
+									bind:value={qrTo}
+									required
+								/>
+							</div>
+						</div>
 
-					<button
-						id="open-qr-print-btn"
-						type="submit"
-						class="btn btn-primary btn-block"
-						disabled={!qrRange}
-					>
-						{qrStickerCount > 0
-							? `Druckvorschau öffnen (${qrStickerCount} Sticker)`
-							: 'Druckvorschau öffnen'}
-					</button>
-				</form>
-			</section>
+						{#if !qrRange}
+							<p class="field-error" role="alert">
+								Bitte einen gültigen Bereich zwischen <span class="mono">#1</span> und
+								<span class="mono">#{data.maxTagId}</span> angeben (Von ≤ Bis).
+							</p>
+						{:else if qrRange.exceedsBatch}
+							<div class="banner banner-amber" role="status">
+								Pro Drucklauf werden maximal <strong>{MAX_QR_PRINT_BATCH} Sticker</strong> erzeugt.
+								Es werden zunächst die Schilder
+								<strong class="mono">
+									{formatTagDisplayNumber(qrRange.from)}–{formatTagDisplayNumber(
+										qrRange.effectiveTo
+									)}
+								</strong>
+								geöffnet.
+							</div>
+						{/if}
+
+						<div class="field">
+							<label for="admin-qr-preset">Druckformat (A4)</label>
+							<select id="admin-qr-preset" class="select" bind:value={qrPresetId}>
+								<optgroup label="Selbst-Zuschnitt & Laminieren">
+									{#each cutPresets as p (p.id)}
+										<option value={p.id}>{p.name}</option>
+									{/each}
+								</optgroup>
+								<optgroup label="A4-Klebeetiketten-Bögen">
+									{#each labelPresets as p (p.id)}
+										<option value={p.id}>{p.name}</option>
+									{/each}
+								</optgroup>
+							</select>
+							<p class="field-hint">{selectedQrPreset.description}</p>
+						</div>
+
+						<div class="field">
+							<label for="admin-qr-baseurl">Basis-URL</label>
+							<input
+								id="admin-qr-baseurl"
+								type="url"
+								maxlength={MAX_QR_BASE_URL_LENGTH}
+								class="input mono"
+								bind:value={qrBaseUrl}
+								required
+							/>
+							<p class="field-hint">
+								Möglichst kurze Domain verwenden – weniger QR-Pixel scannen bei Hallenlicht
+								schneller.
+							</p>
+						</div>
+
+						<div class="field">
+							<label for="admin-qr-caption">Zusatzzeile auf Sticker (optional)</label>
+							<input
+								id="admin-qr-caption"
+								type="text"
+								maxlength="32"
+								class="input"
+								placeholder="z. B. Route bewerten (leer = maximale Lesbarkeit)"
+								bind:value={qrCaption}
+							/>
+						</div>
+
+						<button
+							id="open-qr-print-btn"
+							type="submit"
+							class="btn btn-primary btn-block"
+							disabled={!qrRange}
+						>
+							{qrStickerCount > 0
+								? `Druckvorschau öffnen (${qrStickerCount} Sticker)`
+								: 'Druckvorschau öffnen'}
+						</button>
+					</form>
+				</section>
+			{/if}
 		</div>
 	{/if}
 
@@ -1365,6 +1677,37 @@
 	}
 
 	.tab-btn.active {
+		background: var(--bg-surface);
+		color: var(--text-primary);
+		box-shadow: var(--shadow-press);
+	}
+
+	.sub-switch {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.35rem;
+		padding: 0.3rem;
+		background: var(--bg-subtle);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-md);
+	}
+
+	.sub-switch-btn {
+		min-height: 44px;
+		padding: 0.4rem 0.6rem;
+		border: none;
+		border-radius: calc(var(--radius-md) - 4px);
+		background: transparent;
+		color: var(--text-secondary);
+		font-weight: 600;
+		font-size: 0.88rem;
+		cursor: pointer;
+		transition:
+			background-color 140ms ease,
+			color 140ms ease;
+	}
+
+	.sub-switch-btn.active {
 		background: var(--bg-surface);
 		color: var(--text-primary);
 		box-shadow: var(--shadow-press);

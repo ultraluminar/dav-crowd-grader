@@ -242,8 +242,8 @@ export async function generateRouteSignsPdf(
 	const subtitleFontPt = fitFontSizePt(
 		fontSansSemiBold,
 		sectionSubtitle,
-		9.6,
-		6.6,
+		8.8,
+		6.4,
 		layout.davSubtitleMaxWidthMm * MM_TO_PT
 	);
 
@@ -356,14 +356,14 @@ export async function generateRouteSignsPdf(
 			color: cInkPrimary
 		});
 
-		// 5. Bottom Left: Hero Writable Field "Schwierigkeit (UIAA)" (dark-green frame + matching corner label)
+		// 5. Bottom Left: Hero Writable Field "Schwierigkeit (UIAA)" (dark-green frame, same 0.5mm border weight)
 		page.drawSvgPath(schwierigkeitPath, {
 			x: 0,
 			y: pageHeightPt,
 			scale: MM_TO_PT,
 			color: cWhite,
 			borderColor: cForest,
-			borderWidth: 0.95
+			borderWidth: 0.5
 		});
 		page.drawSvgPath(schwierigkeitAccentPath, {
 			x: 0,
@@ -403,7 +403,7 @@ export async function generateRouteSignsPdf(
 			y: pageHeightPt,
 			scale: MM_TO_PT,
 			borderColor: cQrCardBorder,
-			borderWidth: 0.55
+			borderWidth: 0.5
 		});
 
 		const qrDrawSizePt = layout.qrDrawRect.w * MM_TO_PT;

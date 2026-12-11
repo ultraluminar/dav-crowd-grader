@@ -290,12 +290,12 @@
 		SCHRAUBER
 	</text>
 
-	<!-- 5. Bottom Left: Hero Writable Field "Schwierigkeit (UIAA)" (dark-green frame + matching corner label) -->
+	<!-- 5. Bottom Left: Hero Writable Field "Schwierigkeit (UIAA)" (dark-green frame, same 0.5mm border weight) -->
 	<path
 		d={schwierigkeitPath}
 		fill={ROUTE_SIGN_COLORS.white.hex}
 		stroke={ROUTE_SIGN_COLORS.forest.hex}
-		stroke-width="0.95"
+		stroke-width="0.5"
 	/>
 	<path d={schwierigkeitAccentPath} fill={ROUTE_SIGN_COLORS.forest.hex} />
 	<text
@@ -320,12 +320,7 @@
 		stroke={ROUTE_SIGN_COLORS.qrCardBorder.hex}
 		stroke-width="0.45"
 	/>
-	<path
-		d={qrCardPath}
-		fill="none"
-		stroke={ROUTE_SIGN_COLORS.qrCardBorder.hex}
-		stroke-width="0.55"
-	/>
+	<path d={qrCardPath} fill="none" stroke={ROUTE_SIGN_COLORS.qrCardBorder.hex} stroke-width="0.5" />
 
 	<g
 		class="sign-qr-vector"

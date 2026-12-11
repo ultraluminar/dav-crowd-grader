@@ -125,24 +125,25 @@ export function computeRouteSignLayout(
 	const bottomLimit = A6_HEIGHT_MM - marginBottom; // 143.5 mm
 	const gap = 1.8;
 
-	// 1. Header row: Official DAV SVG logo + section subtitle (left) | Giant naked tag number (right)
-	const davLogoW = 43.0;
+	// 1. Header row: Compact official DAV SVG logo + section subtitle (left) | Giant naked tag number (right)
+	const davLogoW = 35.0;
 	const davScale = davLogoW / OFFICIAL_DAV_LOGO.cropWidth;
-	const davFullH = Number((OFFICIAL_DAV_LOGO.fullHeight * davScale).toFixed(2)); // ~19.32 mm
+	const davFullH = Number((OFFICIAL_DAV_LOGO.fullHeight * davScale).toFixed(2)); // ~15.72 mm
 
 	const davLogoBox: RectMm = { x: marginX, y: top, w: davLogoW, h: davFullH };
-	const davSubtitlePos: PointMm = { x: marginX, y: Number((top + davFullH + 3.6).toFixed(2)) };
+	const davSubtitlePos: PointMm = { x: marginX, y: Number((top + davFullH + 3.15).toFixed(2)) };
 
+	const headerContentH = davFullH + 4.1; // ~19.82 mm compact header height
 	const tagNumberRightX = Number((marginX + contentW).toFixed(2)); // 100.5 mm
-	const tagNumberMaxWidthMm = Number((contentW - davLogoW - 4.0).toFixed(2)); // 49 mm
-	const tagNumberCenterY = Number((top + (davFullH + 3.6) * 0.52).toFixed(2));
+	const tagNumberMaxWidthMm = Number((contentW - davLogoW - 4.0).toFixed(2)); // 57 mm
+	const tagNumberCenterY = Number((top + headerContentH * 0.49).toFixed(2));
 
 	// Safe horizontal width for section subtitle so long names never collide with the giant tag number
-	const davSubtitleMaxWidthMm = Number((contentW - 36.0).toFixed(2)); // 60 mm
+	const davSubtitleMaxWidthMm = Number((contentW - 39.0).toFixed(2)); // 57 mm
 
-	const headerBottom = top + davFullH + 4.9;
-	const dividerY = Number((headerBottom + 1.4).toFixed(2));
-	const rowMidY = Number((dividerY + 2.0).toFixed(2));
+	const headerBottom = top + headerContentH;
+	const dividerY = Number((headerBottom + 1.3).toFixed(2));
+	const rowMidY = Number((dividerY + 1.9).toFixed(2));
 
 	const remainingForRows = bottomLimit - rowMidY;
 	const rowMidH = Number(
@@ -556,9 +557,9 @@ export function buildRouteSignsPdfFilename(tagIds: readonly number[]): string {
  * Large, high-distance-legibility JetBrains Mono ExtraBold size (in pt) for the naked header tag number.
  */
 export function getTagNumberFontSizePt(displayNumber: string): number {
-	if (displayNumber.length <= 3) return 48;
-	if (displayNumber.length === 4) return 40;
-	return 32;
+	if (displayNumber.length <= 3) return 52;
+	if (displayNumber.length === 4) return 44;
+	return 35;
 }
 
 /**
@@ -593,5 +594,5 @@ export function getFittedTextFontSizePt(
  * Computes a fitted font size (in pt) for the section subtitle under the official DAV logo.
  */
 export function getFittedSubtitleFontSizePt(text: string, maxWidthMm: number): number {
-	return getFittedTextFontSizePt(text, maxWidthMm, 9.6, 6.6, 0.205);
+	return getFittedTextFontSizePt(text, maxWidthMm, 8.8, 6.4, 0.205);
 }

@@ -1,17 +1,23 @@
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import jetBrainsMonoExtraBoldDataUrl from '#lib/assets/fonts/JetBrainsMono-ExtraBold.ttf?inline';
+import plusJakartaBoldDataUrl from '#lib/assets/fonts/PlusJakartaSans-Bold.ttf?inline';
+import plusJakartaSemiBoldDataUrl from '#lib/assets/fonts/PlusJakartaSans-SemiBold.ttf?inline';
+import { OFFICIAL_DAV_LOGO } from './dav-logo.js';
 import { buildTagUrl, formatTagDisplayNumber, generateQrMatrix } from './qr.js';
 import {
 	A6_HEIGHT_MM,
 	A6_WIDTH_MM,
+	buildBottomRoundedRectPath,
 	buildRoundedRectPath,
 	buildTopRoundedRectPath,
 	clampHoldClearanceMm,
 	computeRouteSignLayout,
-	DAV_LOGO,
 	DEFAULT_HOLD_CLEARANCE_MM,
 	DEFAULT_ROUTE_SIGN_CAPTION,
 	formatTagSelectionSummary,
-	getTagBadgeFontSizePt,
+	getTagNumberBaselineY,
+	getTagNumberFontSizePt,
 	MM_TO_PT,
 	ROUTE_SIGN_COLORS,
 	splitSignCaptionLines,
@@ -26,62 +32,51 @@ export interface GenerateRouteSignsPdfOptions {
 	holdClearanceMm?: number;
 }
 
-const WIN_ANSI_EXTRA = new Set<number>([
-	0x20ac, // €
-	0x201a, // ‚
-	0x0192, // ƒ
-	0x201e, // „
-	0x2026, // …
-	0x2020, // †
-	0x2021, // ‡
-	0x02c6, // ˆ
-	0x2030, // ‰
-	0x0160, // Š
-	0x2039, // ‹
-	0x0152, // Œ
-	0x017d, // Ž
-	0x2018, // ‘
-	0x2019, // ’
-	0x201c, // “
-	0x201d, // ”
-	0x2022, // •
-	0x2013, // –
-	0x2014, // —
-	0x02dc, // ˜
-	0x2122, // ™
-	0x0161, // š
-	0x203a, // ›
-	0x0153, // œ
-	0x017e, // ž
-	0x0178 // Ÿ
-]);
+function decodeBase64DataUrl(dataUrl: string): Uint8Array {
+	const commaIndex = dataUrl.indexOf(',');
+	const base64 = commaIndex >= 0 ? dataUrl.slice(commaIndex + 1) : dataUrl;
+	const binary = atob(base64);
+	const bytes = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) {
+		bytes[i] = binary.charCodeAt(i);
+	}
+	return bytes;
+}
 
-function isWinAnsiCodePoint(code: number): boolean {
-	if (code >= 0x20 && code <= 0x7e) return true;
-	if (code >= 0xa0 && code <= 0xff) return true;
-	return WIN_ANSI_EXTRA.has(code);
+let cachedFontBytes: {
+	sansSemiBold: Uint8Array;
+	sansBold: Uint8Array;
+	monoExtraBold: Uint8Array;
+} | null = null;
+
+function getEmbeddedFontBytes() {
+	if (!cachedFontBytes) {
+		cachedFontBytes = {
+			sansSemiBold: decodeBase64DataUrl(plusJakartaSemiBoldDataUrl),
+			sansBold: decodeBase64DataUrl(plusJakartaBoldDataUrl),
+			monoExtraBold: decodeBase64DataUrl(jetBrainsMonoExtraBoldDataUrl)
+		};
+	}
+	return cachedFontBytes;
 }
 
 /**
- * Ensures arbitrary text can be encoded safely with PDF StandardFonts (WinAnsiEncoding).
- * Preserves all German characters (äöüÄÖÜß–·„“”€) while gracefully folding unsupported
- * diacritics and dropping non-WinAnsi symbols such as emojis.
+ * Strips characters outside the BMP / control chars (e.g. emojis) that our Latin TrueType fonts
+ * do not carry glyphs for, while keeping all German & European Latin characters intact.
  */
-export function toPdfWinAnsiSafe(text: string): string {
+export function sanitizePdfText(text: string): string {
 	let out = '';
 	for (const char of text) {
 		const code = char.codePointAt(0);
 		if (code === undefined) continue;
-		if (isWinAnsiCodePoint(code)) {
+		// Basic Latin, Latin-1 Supplement, Latin Extended-A/B, General Punctuation, Currency Symbols
+		if (
+			(code >= 0x20 && code <= 0x7e) ||
+			(code >= 0xa0 && code <= 0x024f) ||
+			(code >= 0x2010 && code <= 0x203a) ||
+			code === 0x20ac
+		) {
 			out += char;
-			continue;
-		}
-		const folded = char.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-		for (const fChar of folded) {
-			const fCode = fChar.codePointAt(0);
-			if (fCode !== undefined && isWinAnsiCodePoint(fCode)) {
-				out += fChar;
-			}
 		}
 	}
 	return out;
@@ -113,9 +108,9 @@ function drawCenteredText(
 	sizePt: number,
 	color: ReturnType<typeof rgb>,
 	maxWidthPt?: number,
-	minPt: number = 4.8
+	minPt: number = 5.8
 ): void {
-	const safe = toPdfWinAnsiSafe(text);
+	const safe = sanitizePdfText(text);
 	if (!safe) return;
 	const fittedSize = maxWidthPt ? fitFontSizePt(font, safe, sizePt, minPt, maxWidthPt) : sizePt;
 	const textWidth = font.widthOfTextAtSize(safe, fittedSize);
@@ -130,8 +125,9 @@ function drawCenteredText(
 
 /**
  * Generates a print-ready DIN A6 portrait vector PDF (105 × 148 mm, 1 route sign per page)
- * with authentic DAV vector emblem, generous top hold clearance, pure-white Edding fields
- * (Einstieg, Schrauber, Schwierigkeit UIAA), and crisp Error-Correction-H vector QR codes.
+ * visually identical to the live browser SVG preview: official DAV vector logo, embedded
+ * Plus Jakarta Sans & JetBrains Mono TrueType fonts, giant naked route number, rounded pill
+ * field accents, pure-white Edding writing areas, and unified Error-Correction-H QR scan card.
  */
 export async function generateRouteSignsPdf(
 	options: GenerateRouteSignsPdfOptions
@@ -145,11 +141,12 @@ export async function generateRouteSignsPdf(
 	const clearanceMm = clampHoldClearanceMm(options.holdClearanceMm ?? DEFAULT_HOLD_CLEARANCE_MM);
 	const layout = computeRouteSignLayout(clearanceMm);
 
-	const sectionSubtitle = toPdfWinAnsiSafe(options.sectionSubtitle.trim());
+	const sectionSubtitle = sanitizePdfText(options.sectionSubtitle).trim();
 	const captionRaw = options.caption !== undefined ? options.caption : DEFAULT_ROUTE_SIGN_CAPTION;
-	const captionLines = splitSignCaptionLines(toPdfWinAnsiSafe(captionRaw));
+	const captionLines = splitSignCaptionLines(sanitizePdfText(captionRaw));
 
 	const pdfDoc = await PDFDocument.create();
+	pdfDoc.registerFontkit(fontkit);
 	pdfDoc.setTitle(`DAV Routenschilder A6 (${formatTagSelectionSummary(options.tagIds)})`);
 	pdfDoc.setAuthor(
 		sectionSubtitle ? `Deutscher Alpenverein ${sectionSubtitle}` : 'Deutscher Alpenverein'
@@ -157,98 +154,97 @@ export async function generateRouteSignsPdf(
 	pdfDoc.setSubject('Druckfertige DIN A6 Routenschilder mit QR-Code (Fehlerkorrektur H)');
 	pdfDoc.setCreator('DAV Crowd Grader');
 
-	const fontSans = await pdfDoc.embedFont(StandardFonts.Helvetica);
-	const fontSansBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-	const fontMonoBold = await pdfDoc.embedFont(StandardFonts.CourierBold);
+	const fontBytes = getEmbeddedFontBytes();
+	const fontSansSemiBold = await pdfDoc.embedFont(fontBytes.sansSemiBold, { subset: true });
+	const fontSansBold = await pdfDoc.embedFont(fontBytes.sansBold, { subset: true });
+	const fontMonoExtraBold = await pdfDoc.embedFont(fontBytes.monoExtraBold, { subset: true });
 
 	const cWhite = toPdfColor(ROUTE_SIGN_COLORS.white);
 	const cBlack = toPdfColor(ROUTE_SIGN_COLORS.black);
 	const cDavGreen = toPdfColor(ROUTE_SIGN_COLORS.davGreen);
 	const cForest = toPdfColor(ROUTE_SIGN_COLORS.forest);
 	const cInkPrimary = toPdfColor(ROUTE_SIGN_COLORS.inkPrimary);
-	const cInkSecondary = toPdfColor(ROUTE_SIGN_COLORS.inkSecondary);
 	const cFieldBorder = toPdfColor(ROUTE_SIGN_COLORS.fieldBorder);
 	const cDividerMuted = toPdfColor(ROUTE_SIGN_COLORS.dividerMuted);
-	const cGradeHeaderFill = toPdfColor(ROUTE_SIGN_COLORS.gradeHeaderFill);
-	const cGradeHeaderRule = toPdfColor(ROUTE_SIGN_COLORS.gradeHeaderRule);
-	const cQrCardFill = toPdfColor(ROUTE_SIGN_COLORS.qrCardFill);
+	const cQrFooterFill = toPdfColor(ROUTE_SIGN_COLORS.qrFooterFill);
 	const cQrCardBorder = toPdfColor(ROUTE_SIGN_COLORS.qrCardBorder);
-	const cQrInnerBorder = toPdfColor(ROUTE_SIGN_COLORS.qrInnerBorder);
 
-	// Precompute shared SVG paths in top-down mm coordinates
-	const tagBadgePath = buildRoundedRectPath(
-		layout.tagBadge.x,
-		layout.tagBadge.y,
-		layout.tagBadge.w,
-		layout.tagBadge.h,
-		layout.tagBadge.rx ?? 2.8
-	);
-	const tagBadgeHeaderPath = buildTopRoundedRectPath(
-		layout.tagBadge.x,
-		layout.tagBadge.y,
-		layout.tagBadge.w,
-		layout.tagBadgeHeaderH,
-		layout.tagBadge.rx ?? 2.8
-	);
+	// Shared SVG paths in top-down mm coordinates (1:1 parity with RouteSignSvg.svelte)
 	const einstiegPath = buildRoundedRectPath(
 		layout.einstiegBox.x,
 		layout.einstiegBox.y,
 		layout.einstiegBox.w,
 		layout.einstiegBox.h,
-		layout.einstiegBox.rx ?? 2.6
+		layout.einstiegBox.rx ?? 2.4
+	);
+	const einstiegAccentPath = buildRoundedRectPath(
+		layout.einstiegAccent.x,
+		layout.einstiegAccent.y,
+		layout.einstiegAccent.w,
+		layout.einstiegAccent.h,
+		layout.einstiegAccent.rx ?? 0.62
 	);
 	const schrauberPath = buildRoundedRectPath(
 		layout.schrauberBox.x,
 		layout.schrauberBox.y,
 		layout.schrauberBox.w,
 		layout.schrauberBox.h,
-		layout.schrauberBox.rx ?? 2.6
+		layout.schrauberBox.rx ?? 2.4
+	);
+	const schrauberAccentPath = buildRoundedRectPath(
+		layout.schrauberAccent.x,
+		layout.schrauberAccent.y,
+		layout.schrauberAccent.w,
+		layout.schrauberAccent.h,
+		layout.schrauberAccent.rx ?? 0.62
 	);
 	const schwierigkeitPath = buildRoundedRectPath(
 		layout.schwierigkeitBox.x,
 		layout.schwierigkeitBox.y,
 		layout.schwierigkeitBox.w,
 		layout.schwierigkeitBox.h,
-		layout.schwierigkeitBox.rx ?? 3.0
+		layout.schwierigkeitBox.rx ?? 2.6
 	);
-	const schwierigkeitHeaderPath = buildTopRoundedRectPath(
-		layout.schwierigkeitBox.x,
-		layout.schwierigkeitBox.y,
-		layout.schwierigkeitBox.w,
-		layout.schwierigkeitHeaderH,
-		layout.schwierigkeitBox.rx ?? 3.0
-	);
-	const uiaaPillPath = buildRoundedRectPath(
-		layout.uiaaPill.x,
-		layout.uiaaPill.y,
-		layout.uiaaPill.w,
-		layout.uiaaPill.h,
-		layout.uiaaPill.rx ?? 1.4
+	const schwierigkeitAccentPath = buildRoundedRectPath(
+		layout.schwierigkeitAccent.x,
+		layout.schwierigkeitAccent.y,
+		layout.schwierigkeitAccent.w,
+		layout.schwierigkeitAccent.h,
+		layout.schwierigkeitAccent.rx ?? 0.62
 	);
 	const qrCardPath = buildRoundedRectPath(
 		layout.qrCard.x,
 		layout.qrCard.y,
 		layout.qrCard.w,
 		layout.qrCard.h,
-		layout.qrCard.rx ?? 3.0
+		layout.qrCard.rx ?? 2.6
 	);
-	const qrFramePath = buildRoundedRectPath(
-		layout.qrFrame.x,
-		layout.qrFrame.y,
-		layout.qrFrame.w,
-		layout.qrFrame.h,
-		layout.qrFrame.rx ?? 2.0
+	const qrTopWhitePath = buildTopRoundedRectPath(
+		layout.qrCard.x,
+		layout.qrCard.y,
+		layout.qrCard.w,
+		layout.qrSplitY - layout.qrCard.y,
+		layout.qrCard.rx ?? 2.6
+	);
+	const qrBottomGreenPath = buildBottomRoundedRectPath(
+		layout.qrCard.x,
+		layout.qrSplitY,
+		layout.qrCard.w,
+		layout.qrCard.y + layout.qrCard.h - layout.qrSplitY,
+		layout.qrCard.rx ?? 2.6
 	);
 
-	const logoScale = (layout.davBox.w * MM_TO_PT) / DAV_LOGO.viewBoxWidth;
-	const logoOriginX = layout.davBox.x * MM_TO_PT;
-	const logoOriginY = pageHeightPt - layout.davBox.y * MM_TO_PT;
+	const davScalePt = (layout.davLogoBox.w * MM_TO_PT) / OFFICIAL_DAV_LOGO.cropWidth;
+	const davOriginXPt = layout.davLogoBox.x * MM_TO_PT - OFFICIAL_DAV_LOGO.cropX * davScalePt;
+	const davOriginYPt =
+		pageHeightPt - layout.davLogoBox.y * MM_TO_PT + OFFICIAL_DAV_LOGO.cropY * davScalePt;
+
 	const subtitleFontPt = fitFontSizePt(
-		fontSans,
+		fontSansSemiBold,
 		sectionSubtitle,
-		7.8,
-		5.4,
-		layout.davTextMaxWidthMm * MM_TO_PT
+		9.6,
+		6.6,
+		layout.davSubtitleMaxWidthMm * MM_TO_PT
 	);
 
 	const mmY = (yMm: number) => pageHeightPt - yMm * MM_TO_PT;
@@ -259,169 +255,83 @@ export async function generateRouteSignsPdf(
 		const url = buildTagUrl(options.baseUrl, tagId);
 		const qrMatrix = generateQrMatrix(url, 3);
 
-		// 1. DAV Logo Box (green rectangle + white vector Edelweiss + white vector DAV)
-		page.drawRectangle({
-			x: layout.davBox.x * MM_TO_PT,
-			y: pageHeightPt - (layout.davBox.y + layout.davBox.h) * MM_TO_PT,
-			width: layout.davBox.w * MM_TO_PT,
-			height: layout.davBox.h * MM_TO_PT,
+		// 1. Official DAV Vector Logo (green emblem + "Deutscher Alpenverein" wordmark)
+		page.drawSvgPath(OFFICIAL_DAV_LOGO.emblemPath, {
+			x: davOriginXPt,
+			y: davOriginYPt,
+			scale: davScalePt,
 			color: cDavGreen
+		});
+		page.drawSvgPath(OFFICIAL_DAV_LOGO.wordmarkPath, {
+			x: davOriginXPt,
+			y: davOriginYPt,
+			scale: davScalePt,
+			color: cBlack
 		});
 
-		page.drawSvgPath(DAV_LOGO.edelweissPetalsPath, {
-			x: logoOriginX,
-			y: logoOriginY,
-			scale: logoScale,
-			color: cWhite
-		});
-		page.drawCircle({
-			x: logoOriginX + DAV_LOGO.edelweissCoreCircle.cx * logoScale,
-			y: logoOriginY - DAV_LOGO.edelweissCoreCircle.cy * logoScale,
-			size: DAV_LOGO.edelweissCoreCircle.r * logoScale,
-			color: cDavGreen
-		});
-		page.drawCircle({
-			x: logoOriginX + DAV_LOGO.edelweissCenterDot.cx * logoScale,
-			y: logoOriginY - DAV_LOGO.edelweissCenterDot.cy * logoScale,
-			size: DAV_LOGO.edelweissCenterDot.r * logoScale,
-			color: cWhite
-		});
-		for (const dot of DAV_LOGO.edelweissPollenDots) {
-			page.drawCircle({
-				x: logoOriginX + dot.cx * logoScale,
-				y: logoOriginY - dot.cy * logoScale,
-				size: dot.r * logoScale,
-				color: cWhite
-			});
-		}
-
-		page.drawSvgPath(DAV_LOGO.letterDOuterPath, {
-			x: logoOriginX,
-			y: logoOriginY,
-			scale: logoScale,
-			color: cWhite
-		});
-		page.drawSvgPath(DAV_LOGO.letterDInnerPath, {
-			x: logoOriginX,
-			y: logoOriginY,
-			scale: logoScale,
-			color: cDavGreen
-		});
-		page.drawSvgPath(DAV_LOGO.letterAOuterPath, {
-			x: logoOriginX,
-			y: logoOriginY,
-			scale: logoScale,
-			color: cWhite
-		});
-		page.drawSvgPath(DAV_LOGO.letterAInnerPath, {
-			x: logoOriginX,
-			y: logoOriginY,
-			scale: logoScale,
-			color: cDavGreen
-		});
-		page.drawSvgPath(DAV_LOGO.letterVPath, {
-			x: logoOriginX,
-			y: logoOriginY,
-			scale: logoScale,
-			color: cWhite
-		});
-
-		// DAV text lines underneath logo box
-		page.drawText('Deutscher Alpenverein', {
-			x: layout.davTitlePos.x * MM_TO_PT,
-			y: mmY(layout.davTitlePos.y),
-			size: 8.0,
-			font: fontSansBold,
-			color: cInkPrimary
-		});
 		if (sectionSubtitle) {
 			page.drawText(sectionSubtitle, {
 				x: layout.davSubtitlePos.x * MM_TO_PT,
 				y: mmY(layout.davSubtitlePos.y),
 				size: subtitleFontPt,
-				font: fontSans,
-				color: cInkSecondary
+				font: fontSansSemiBold,
+				color: cInkPrimary
 			});
 		}
 
-		// 2. Right Header Tag Badge ("SCHILD" + "#42")
-		page.drawSvgPath(tagBadgePath, {
-			x: 0,
-			y: pageHeightPt,
-			scale: MM_TO_PT,
-			color: cWhite
-		});
-		page.drawSvgPath(tagBadgeHeaderPath, {
-			x: 0,
-			y: pageHeightPt,
-			scale: MM_TO_PT,
-			color: cForest
-		});
-		page.drawSvgPath(tagBadgePath, {
-			x: 0,
-			y: pageHeightPt,
-			scale: MM_TO_PT,
-			borderColor: cForest,
-			borderWidth: 0.65
-		});
-
-		drawCenteredText(
-			page,
-			fontSansBold,
-			'SCHILD',
-			layout.tagBadgeLabelPos.x * MM_TO_PT,
-			mmY(layout.tagBadgeLabelPos.y),
-			5.4,
-			cWhite
-		);
-		drawCenteredText(
-			page,
-			fontMonoBold,
+		// 2. Giant naked route number right-aligned in header (JetBrains Mono ExtraBold)
+		const tagFontPt = fitFontSizePt(
+			fontMonoExtraBold,
 			displayNumber,
-			layout.tagBadgeNumberPos.x * MM_TO_PT,
-			mmY(layout.tagBadgeNumberPos.y),
-			getTagBadgeFontSizePt(displayNumber),
-			cInkPrimary,
-			(layout.tagBadge.w - 3.6) * MM_TO_PT,
-			11
+			getTagNumberFontSizePt(displayNumber),
+			22,
+			layout.tagNumberMaxWidthMm * MM_TO_PT
 		);
+		const tagWidthPt = fontMonoExtraBold.widthOfTextAtSize(displayNumber, tagFontPt);
+		const tagBaselineY = getTagNumberBaselineY(layout.tagNumberCenterY, tagFontPt);
+		page.drawText(displayNumber, {
+			x: layout.tagNumberRightX * MM_TO_PT - tagWidthPt,
+			y: mmY(tagBaselineY),
+			size: tagFontPt,
+			font: fontMonoExtraBold,
+			color: cInkPrimary
+		});
 
-		// 3. Two-tone accent divider
+		// 3. Two-tone alpine accent divider (green segment matches exact DAV logo width)
 		page.drawLine({
 			start: { x: layout.marginXMm * MM_TO_PT, y: mmY(layout.dividerY) },
 			end: { x: layout.dividerGreenEndX * MM_TO_PT, y: mmY(layout.dividerY) },
-			thickness: 0.75 * MM_TO_PT,
+			thickness: 0.85 * MM_TO_PT,
 			color: cDavGreen
 		});
 		page.drawLine({
 			start: { x: layout.dividerGreenEndX * MM_TO_PT, y: mmY(layout.dividerY) },
 			end: { x: layout.dividerEndX * MM_TO_PT, y: mmY(layout.dividerY) },
-			thickness: 0.35 * MM_TO_PT,
+			thickness: 0.4 * MM_TO_PT,
 			color: cDividerMuted
 		});
 
-		// 4. Middle Row: Einstieg & Schrauber (pure white Edding writing boxes)
+		// 4. Middle Row: Einstieg & Schrauber (pure white Edding boxes + rounded pill accents)
 		page.drawSvgPath(einstiegPath, {
 			x: 0,
 			y: pageHeightPt,
 			scale: MM_TO_PT,
 			color: cWhite,
 			borderColor: cFieldBorder,
-			borderWidth: 0.45
+			borderWidth: 0.5
 		});
-		page.drawRectangle({
-			x: layout.einstiegAccent.x * MM_TO_PT,
-			y: pageHeightPt - (layout.einstiegAccent.y + layout.einstiegAccent.h) * MM_TO_PT,
-			width: layout.einstiegAccent.w * MM_TO_PT,
-			height: layout.einstiegAccent.h * MM_TO_PT,
+		page.drawSvgPath(einstiegAccentPath, {
+			x: 0,
+			y: pageHeightPt,
+			scale: MM_TO_PT,
 			color: cDavGreen
 		});
 		page.drawText('EINSTIEG', {
 			x: layout.einstiegLabelPos.x * MM_TO_PT,
 			y: mmY(layout.einstiegLabelPos.y),
-			size: 6.2,
+			size: 8.8,
 			font: fontSansBold,
-			color: cInkSecondary
+			color: cInkPrimary
 		});
 
 		page.drawSvgPath(schrauberPath, {
@@ -430,100 +340,76 @@ export async function generateRouteSignsPdf(
 			scale: MM_TO_PT,
 			color: cWhite,
 			borderColor: cFieldBorder,
-			borderWidth: 0.45
+			borderWidth: 0.5
 		});
-		page.drawRectangle({
-			x: layout.schrauberAccent.x * MM_TO_PT,
-			y: pageHeightPt - (layout.schrauberAccent.y + layout.schrauberAccent.h) * MM_TO_PT,
-			width: layout.schrauberAccent.w * MM_TO_PT,
-			height: layout.schrauberAccent.h * MM_TO_PT,
+		page.drawSvgPath(schrauberAccentPath, {
+			x: 0,
+			y: pageHeightPt,
+			scale: MM_TO_PT,
 			color: cDavGreen
 		});
 		page.drawText('SCHRAUBER', {
 			x: layout.schrauberLabelPos.x * MM_TO_PT,
 			y: mmY(layout.schrauberLabelPos.y),
-			size: 6.2,
-			font: fontSansBold,
-			color: cInkSecondary
-		});
-
-		// 5. Bottom Left: Hero Writable Field "Schwierigkeit (UIAA)"
-		page.drawSvgPath(schwierigkeitPath, {
-			x: 0,
-			y: pageHeightPt,
-			scale: MM_TO_PT,
-			color: cWhite
-		});
-		page.drawSvgPath(schwierigkeitHeaderPath, {
-			x: 0,
-			y: pageHeightPt,
-			scale: MM_TO_PT,
-			color: cGradeHeaderFill
-		});
-		page.drawLine({
-			start: {
-				x: layout.schwierigkeitBox.x * MM_TO_PT,
-				y: mmY(layout.schwierigkeitBox.y + layout.schwierigkeitHeaderH)
-			},
-			end: {
-				x: (layout.schwierigkeitBox.x + layout.schwierigkeitBox.w) * MM_TO_PT,
-				y: mmY(layout.schwierigkeitBox.y + layout.schwierigkeitHeaderH)
-			},
-			thickness: 0.3 * MM_TO_PT,
-			color: cGradeHeaderRule
-		});
-		page.drawSvgPath(schwierigkeitPath, {
-			x: 0,
-			y: pageHeightPt,
-			scale: MM_TO_PT,
-			borderColor: cForest,
-			borderWidth: 0.65
-		});
-		page.drawText('SCHWIERIGKEIT', {
-			x: layout.schwierigkeitLabelPos.x * MM_TO_PT,
-			y: mmY(layout.schwierigkeitLabelPos.y),
-			size: 6.3,
+			size: 8.8,
 			font: fontSansBold,
 			color: cInkPrimary
 		});
-		page.drawSvgPath(uiaaPillPath, {
+
+		// 5. Bottom Left: Hero Writable Field "Schwierigkeit (UIAA)" (dark-green frame + matching corner label)
+		page.drawSvgPath(schwierigkeitPath, {
+			x: 0,
+			y: pageHeightPt,
+			scale: MM_TO_PT,
+			color: cWhite,
+			borderColor: cForest,
+			borderWidth: 0.95
+		});
+		page.drawSvgPath(schwierigkeitAccentPath, {
 			x: 0,
 			y: pageHeightPt,
 			scale: MM_TO_PT,
 			color: cForest
 		});
-		drawCenteredText(
-			page,
-			fontSansBold,
-			'UIAA',
-			layout.uiaaTextPos.x * MM_TO_PT,
-			mmY(layout.uiaaTextPos.y),
-			5.3,
-			cWhite
-		);
+		page.drawText('SCHWIERIGKEIT (UIAA)', {
+			x: layout.schwierigkeitLabelPos.x * MM_TO_PT,
+			y: mmY(layout.schwierigkeitLabelPos.y),
+			size: 8.8,
+			font: fontSansBold,
+			color: cInkPrimary
+		});
 
-		// 6. Bottom Right: QR Scan Panel with vector Error-Correction-H QR code
+		// 6. Bottom Right: Unified single QR Scan Card (white top, crisp horizontal line, pale-green footer)
+		page.drawSvgPath(qrTopWhitePath, {
+			x: 0,
+			y: pageHeightPt,
+			scale: MM_TO_PT,
+			color: cWhite
+		});
+		page.drawSvgPath(qrBottomGreenPath, {
+			x: 0,
+			y: pageHeightPt,
+			scale: MM_TO_PT,
+			color: cQrFooterFill
+		});
+		page.drawLine({
+			start: { x: layout.qrCard.x * MM_TO_PT, y: mmY(layout.qrSplitY) },
+			end: { x: (layout.qrCard.x + layout.qrCard.w) * MM_TO_PT, y: mmY(layout.qrSplitY) },
+			thickness: 0.45 * MM_TO_PT,
+			color: cQrCardBorder
+		});
 		page.drawSvgPath(qrCardPath, {
 			x: 0,
 			y: pageHeightPt,
 			scale: MM_TO_PT,
-			color: cQrCardFill,
 			borderColor: cQrCardBorder,
-			borderWidth: 0.45
-		});
-		page.drawSvgPath(qrFramePath, {
-			x: 0,
-			y: pageHeightPt,
-			scale: MM_TO_PT,
-			color: cWhite,
-			borderColor: cQrInnerBorder,
-			borderWidth: 0.3
+			borderWidth: 0.55
 		});
 
-		const qrDrawSizePt = (layout.qrFrame.w - layout.qrInnerInsetMm * 2) * MM_TO_PT;
+		const qrDrawSizePt = layout.qrDrawRect.w * MM_TO_PT;
 		const modulePt = qrDrawSizePt / qrMatrix.viewBoxSize;
-		const qrOriginXPt = (layout.qrFrame.x + layout.qrInnerInsetMm) * MM_TO_PT;
-		const qrOriginTopYPt = mmY(layout.qrFrame.y + layout.qrInnerInsetMm);
+		const qrOriginXPt = layout.qrDrawRect.x * MM_TO_PT;
+		const qrOriginTopYPt = mmY(layout.qrDrawRect.y);
 
 		for (const run of qrMatrix.runs) {
 			page.drawRectangle({
@@ -535,7 +421,7 @@ export async function generateRouteSignsPdf(
 			});
 		}
 
-		const maxCaptionWidthPt = (layout.qrCard.w - 4.4) * MM_TO_PT;
+		const maxCaptionWidthPt = (layout.qrCard.w - 3.6) * MM_TO_PT;
 		if (captionLines.length === 1) {
 			drawCenteredText(
 				page,
@@ -543,7 +429,7 @@ export async function generateRouteSignsPdf(
 				captionLines[0],
 				layout.qrCaptionCenterX * MM_TO_PT,
 				mmY(layout.qrCaptionSingleY),
-				6.5,
+				8.4,
 				cInkPrimary,
 				maxCaptionWidthPt
 			);
@@ -554,18 +440,18 @@ export async function generateRouteSignsPdf(
 				captionLines[0],
 				layout.qrCaptionCenterX * MM_TO_PT,
 				mmY(layout.qrCaptionLine1Y),
-				6.4,
+				8.4,
 				cInkPrimary,
 				maxCaptionWidthPt
 			);
 			drawCenteredText(
 				page,
-				fontSans,
+				fontSansBold,
 				captionLines[1],
 				layout.qrCaptionCenterX * MM_TO_PT,
 				mmY(layout.qrCaptionLine2Y),
-				5.8,
-				cInkSecondary,
+				8.4,
+				cInkPrimary,
 				maxCaptionWidthPt
 			);
 		}

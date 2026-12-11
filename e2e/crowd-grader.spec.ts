@@ -221,13 +221,15 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		await page.click('#open-route-signs-btn');
 
 		await expect(page).toHaveURL(/\/admin\/route-signs/);
+		await expect(page.locator('#sign-clearance-input')).toHaveValue('30');
 		await expect(page.locator('svg.route-sign-svg')).toHaveCount(3);
 		await expect(page.locator('svg.route-sign-svg').first()).toContainText('Deutscher Alpenverein');
 		await expect(page.locator('svg.route-sign-svg').first()).toContainText('Sektion Worms');
 		await expect(page.locator('svg.route-sign-svg').first()).toContainText('#04');
+		await expect(page.locator('svg.route-sign-svg').first()).not.toContainText('SCHILD');
 		await expect(page.locator('svg.route-sign-svg').first()).toContainText('EINSTIEG');
 		await expect(page.locator('svg.route-sign-svg').first()).toContainText('SCHRAUBER');
-		await expect(page.locator('svg.route-sign-svg').first()).toContainText('SCHWIERIGKEIT');
+		await expect(page.locator('svg.route-sign-svg').first()).toContainText('SCHWIERIGKEIT (UIAA)');
 		await expect(page.locator('svg.route-sign-svg').first()).not.toContainText('Name');
 
 		// Download real A6 vector PDF & verify %PDF header

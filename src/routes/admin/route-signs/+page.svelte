@@ -326,7 +326,7 @@
 					bind:value={holdClearanceMm}
 				/>
 				<p class="field-hint">
-					Standard 38 mm ({MIN_HOLD_CLEARANCE_MM}–{MAX_HOLD_CLEARANCE_MM} mm) – bleibt beim Druck komplett
+					Standard 30 mm ({MIN_HOLD_CLEARANCE_MM}–{MAX_HOLD_CLEARANCE_MM} mm) – bleibt beim Druck komplett
 					leer.
 				</p>
 			</div>
@@ -375,7 +375,7 @@
 
 		<div class="banner banner-amber">
 			<strong>Druck- &amp; Laminier-Hinweis:</strong> Das heruntergeladene PDF ist exakt auf
-			<strong>DIN A6 (105 × 148 mm)</strong> mit 6,5 mm druckersicherem Rand angelegt (1 Schild pro
+			<strong>DIN A6 (105 × 148 mm)</strong> mit 4,5 mm druckersicherem Rand angelegt (1 Schild pro
 			Seite). Beim Druck direkt auf A6-Papier <strong>100 % (Tatsächliche Größe)</strong> wählen und anschließend
 			dick laminieren, damit Edding-Einträge sauber abwischbar bleiben.
 		</div>

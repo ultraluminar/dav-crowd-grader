@@ -16,4 +16,14 @@ declare global {
 	}
 }
 
+declare module '*.svg?raw' {
+	const content: string;
+	export default content;
+}
+
+declare module '*.ttf?inline' {
+	const dataUrl: string;
+	export default dataUrl;
+}
+
 export {};

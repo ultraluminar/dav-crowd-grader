@@ -1,11 +1,13 @@
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
+import { OFFICIAL_DAV_LOGO } from './dav-logo.js';
 import {
 	A6_HEIGHT_MM,
 	A6_WIDTH_MM,
 	buildRouteSignsPdfFilename,
 	buildTagRange,
 	computeRouteSignLayout,
+	DEFAULT_HOLD_CLEARANCE_MM,
 	deriveRouteSignSectionSubtitle,
 	formatTagSelectionSummary,
 	MAX_HOLD_CLEARANCE_MM,
@@ -14,9 +16,17 @@ import {
 	parseTagSelectionInput,
 	splitSignCaptionLines
 } from './route-sign.js';
-import { generateRouteSignsPdf, toPdfWinAnsiSafe } from './route-sign-pdf.js';
+import { generateRouteSignsPdf, sanitizePdfText } from './route-sign-pdf.js';
 
 describe('A6 route sign layout, parsing & vector PDF generator', () => {
+	it('loads the official DAV SVG vector paths and configures 30 mm default / 15 mm minimum hold clearance', () => {
+		expect(DEFAULT_HOLD_CLEARANCE_MM).toBe(30);
+		expect(MIN_HOLD_CLEARANCE_MM).toBe(15);
+		expect(OFFICIAL_DAV_LOGO.emblemPath.length).toBeGreaterThan(1000);
+		expect(OFFICIAL_DAV_LOGO.wordmarkPath.length).toBeGreaterThan(1000);
+		expect(OFFICIAL_DAV_LOGO.brandGreenHex).toBe('#50AE2F');
+	});
+
 	it('derives clean section subtitles by stripping redundant DAV prefixes', () => {
 		expect(deriveRouteSignSectionSubtitle('DAV Sektion Worms')).toBe('Sektion Worms');
 		expect(deriveRouteSignSectionSubtitle('Deutscher Alpenverein Sektion München')).toBe(
@@ -49,46 +59,49 @@ describe('A6 route sign layout, parsing & vector PDF generator', () => {
 		expect(buildTagRange(10, 5, 150)).toEqual([]);
 	});
 
-	it('maintains strict printer-safe A6 bounds and zero overlap across all hold clearances (25..50 mm)', () => {
+	it('maintains strict A6 bounds, narrow grid gaps, and zero overlap across all hold clearances (15..50 mm)', () => {
 		for (let clearance = MIN_HOLD_CLEARANCE_MM; clearance <= MAX_HOLD_CLEARANCE_MM; clearance++) {
 			const layout = computeRouteSignLayout(clearance);
 
-			// Printer-safe horizontal margins (6.5 mm left/right)
-			expect(layout.davBox.x).toBeGreaterThanOrEqual(6.5);
-			expect(layout.tagBadge.x + layout.tagBadge.w).toBeLessThanOrEqual(A6_WIDTH_MM - 6.5);
-			expect(layout.davBox.x + layout.davBox.w).toBeLessThan(layout.tagBadge.x);
+			// Tight printer-safe horizontal margins (4.5 mm left/right) and narrow grid gaps
+			expect(layout.marginXMm).toBe(4.5);
+			expect(layout.gridGapMm).toBeLessThanOrEqual(2.0);
+			expect(layout.davLogoBox.x).toBeGreaterThanOrEqual(4.5);
+			expect(layout.tagNumberRightX).toBeLessThanOrEqual(A6_WIDTH_MM - 4.5);
+			expect(layout.dividerGreenEndX).toBeCloseTo(layout.davLogoBox.x + layout.davLogoBox.w, 2);
 
 			// Top hold clearance respected strictly
-			expect(layout.davBox.y).toBe(clearance);
-			expect(layout.tagBadge.y).toBe(clearance);
+			expect(layout.davLogoBox.y).toBe(clearance);
 
 			// Strict top-to-bottom non-overlapping rows
 			expect(layout.dividerY).toBeGreaterThan(layout.davSubtitlePos.y);
 			expect(layout.einstiegBox.y).toBeGreaterThan(layout.dividerY);
 			expect(layout.einstiegBox.x + layout.einstiegBox.w).toBeLessThan(layout.schrauberBox.x);
-			expect(layout.schrauberBox.x + layout.schrauberBox.w).toBeLessThanOrEqual(A6_WIDTH_MM - 6.5);
+			expect(layout.schrauberBox.x + layout.schrauberBox.w).toBeLessThanOrEqual(A6_WIDTH_MM - 4.5);
 
 			expect(layout.schwierigkeitBox.y).toBeGreaterThan(
 				layout.einstiegBox.y + layout.einstiegBox.h
 			);
 			expect(layout.schwierigkeitBox.x + layout.schwierigkeitBox.w).toBeLessThan(layout.qrCard.x);
-			expect(layout.qrCard.x + layout.qrCard.w).toBeLessThanOrEqual(A6_WIDTH_MM - 6.5);
+			expect(layout.qrCard.x + layout.qrCard.w).toBeLessThanOrEqual(A6_WIDTH_MM - 4.5);
 			expect(layout.schwierigkeitBox.y + layout.schwierigkeitBox.h).toBeLessThanOrEqual(
-				A6_HEIGHT_MM - 6.5
+				A6_HEIGHT_MM - 4.5
 			);
-			expect(layout.qrCard.y + layout.qrCard.h).toBeLessThanOrEqual(A6_HEIGHT_MM - 6.5);
+			expect(layout.qrCard.y + layout.qrCard.h).toBeLessThanOrEqual(A6_HEIGHT_MM - 4.5);
 
-			// QR frame stays comfortably large (>= 30 mm) and inside QR card
-			expect(layout.qrFrame.w).toBeGreaterThanOrEqual(30);
-			expect(layout.qrFrame.x).toBeGreaterThan(layout.qrCard.x);
-			expect(layout.qrFrame.x + layout.qrFrame.w).toBeLessThan(layout.qrCard.x + layout.qrCard.w);
-			expect(layout.qrFrame.y + layout.qrFrame.h).toBeLessThan(
-				layout.qrCard.y + layout.qrCard.h - 6
+			// Single unified QR card: QR code sits directly inside the white upper section above qrSplitY
+			expect(layout.qrDrawRect.w).toBeGreaterThanOrEqual(26);
+			expect(layout.qrDrawRect.x).toBeGreaterThan(layout.qrCard.x);
+			expect(layout.qrDrawRect.x + layout.qrDrawRect.w).toBeLessThan(
+				layout.qrCard.x + layout.qrCard.w
 			);
+			expect(layout.qrDrawRect.y).toBeGreaterThan(layout.qrCard.y);
+			expect(layout.qrDrawRect.y + layout.qrDrawRect.h).toBeLessThan(layout.qrSplitY);
+			expect(layout.qrCaptionLine2Y).toBeLessThan(layout.qrCard.y + layout.qrCard.h);
 		}
 	});
 
-	it('formats selection summaries, PDF filenames, caption lines, and WinAnsi text safely', () => {
+	it('formats selection summaries, PDF filenames, caption lines, and Unicode PDF text safely', () => {
 		expect(formatTagSelectionSummary([1, 2, 3, 4])).toBe('#1–#4');
 		expect(formatTagSelectionSummary([4, 17, 42])).toBe('#4, #17, #42');
 		expect(buildRouteSignsPdfFilename([7])).toBe('routenschild-a6-7.pdf');
@@ -101,22 +114,22 @@ describe('A6 route sign layout, parsing & vector PDF generator', () => {
 			'& ansehen'
 		]);
 
-		expect(toPdfWinAnsiSafe('Sektion München-Überlingen · Straße – 100 €')).toBe(
+		expect(sanitizePdfText('Sektion München-Überlingen · Straße – 100 €')).toBe(
 			'Sektion München-Überlingen · Straße – 100 €'
 		);
-		expect(toPdfWinAnsiSafe('Sektion Čechy 🏔️')).toBe('Sektion Cechy ');
+		expect(sanitizePdfText('Sektion Čechy 🏔️')).toBe('Sektion Čechy ');
 	});
 
-	it('generates a valid DIN A6 multi-page vector PDF with 1 sign per page and exact 105×148 mm dimensions', async () => {
+	it('generates a valid DIN A6 multi-page vector PDF with embedded Plus Jakarta Sans & JetBrains Mono fonts', async () => {
 		const pdfBytes = await generateRouteSignsPdf({
 			tagIds: [4, 17, 142],
 			baseUrl: 'https://grad.dav-worms.de',
 			sectionSubtitle: 'Sektion Worms-Überlingen 🏔️',
 			caption: 'Grad bewerten & ansehen',
-			holdClearanceMm: 38
+			holdClearanceMm: 30
 		});
 
-		expect(pdfBytes.byteLength).toBeGreaterThan(2000);
+		expect(pdfBytes.byteLength).toBeGreaterThan(5000);
 		expect(new TextDecoder().decode(pdfBytes.slice(0, 5))).toBe('%PDF-');
 
 		const loaded = await PDFDocument.load(pdfBytes);
@@ -132,7 +145,7 @@ describe('A6 route sign layout, parsing & vector PDF generator', () => {
 	});
 
 	it('omits the section subtitle in PDF output and author metadata when cleared', async () => {
-		const extractPageStreamHex = async (bytes: Uint8Array): Promise<string> => {
+		const extractPageStreamText = async (bytes: Uint8Array): Promise<string> => {
 			const doc = await PDFDocument.load(bytes);
 			const contents = doc.getPage(0).node.lookup(PDFName.of('Contents'));
 			const streams: PDFRawStream[] = [];
@@ -149,8 +162,7 @@ describe('A6 route sign layout, parsing & vector PDF generator', () => {
 			expect(streams.length).toBeGreaterThan(0);
 			return streams
 				.map((s) => new TextDecoder('latin1').decode(decodePDFRawStream(s).decode()))
-				.join('\n')
-				.toLowerCase();
+				.join('\n');
 		};
 
 		const withSubtitleBytes = await generateRouteSignsPdf({
@@ -170,8 +182,11 @@ describe('A6 route sign layout, parsing & vector PDF generator', () => {
 		expect(loaded.getPageCount()).toBe(1);
 		expect(loaded.getAuthor()).toBe('Deutscher Alpenverein');
 
-		// "Sektion" encoded in WinAnsi hex inside decompressed PDF page content stream
-		expect(await extractPageStreamHex(withSubtitleBytes)).toContain('53656b74696f6e');
-		expect(await extractPageStreamHex(withoutSubtitleBytes)).not.toContain('53656b74696f6e');
+		// With subsetted TTF fonts, drawing the extra subtitle adds a TJ/Tj text operator block
+		const withTjCount =
+			(await extractPageStreamText(withSubtitleBytes)).match(/\bTj\b/g)?.length ?? 0;
+		const withoutTjCount =
+			(await extractPageStreamText(withoutSubtitleBytes)).match(/\bTj\b/g)?.length ?? 0;
+		expect(withTjCount).toBe(withoutTjCount + 1);
 	});
 });

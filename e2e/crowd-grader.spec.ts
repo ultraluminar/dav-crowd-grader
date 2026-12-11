@@ -162,6 +162,10 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 	test('admin executes single-tag reset/undo, cycle switch/undo, and QR print edge-case checks', async ({
 		page
 	}) => {
+		// Unauthenticated access to /admin/route-signs redirects cleanly to /admin login
+		await page.goto('/admin/route-signs');
+		await expect(page).toHaveURL(/\/admin$/);
+
 		await gotoHydrated(page, '/admin');
 		await page.fill('#admin-password-input', ADMIN_PASSWORD);
 		await page.click('#admin-login-submit');
@@ -205,8 +209,47 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		await page.click('#confirm-reactivate-1');
 		await expect(page.getByText(/wurde entfernt und sein Name wieder freigegeben/)).toBeVisible();
 
-		// QR tab: invalid out-of-bounds range must disable button and never show negative count
+		// Print & Signs tab: A6 Route Signs (custom list + live SVG preview + real DIN A6 PDF download)
 		await page.click('#tab-qr');
+		await expect(page.locator('#print-tool-signs')).toHaveAttribute('aria-pressed', 'true');
+
+		await page.click('#admin-sign-mode-list');
+		await page.fill('#admin-sign-tags', '4, 17, 42');
+		await page.fill('#admin-sign-section', 'Sektion Worms');
+		await expect(page.locator('#open-route-signs-btn')).toBeEnabled();
+		await expect(page.locator('#open-route-signs-btn')).toContainText('3 Schilder');
+		await page.click('#open-route-signs-btn');
+
+		await expect(page).toHaveURL(/\/admin\/route-signs/);
+		await expect(page.locator('#sign-clearance-input')).toHaveValue('30');
+		await expect(page.locator('svg.route-sign-svg')).toHaveCount(3);
+		await expect(page.locator('svg.route-sign-svg').first()).toContainText('Deutscher Alpenverein');
+		await expect(page.locator('svg.route-sign-svg').first()).toContainText('Sektion Worms');
+		await expect(page.locator('svg.route-sign-svg').first()).toContainText('#04');
+		await expect(page.locator('svg.route-sign-svg').first()).not.toContainText('SCHILD');
+		await expect(page.locator('svg.route-sign-svg').first()).toContainText('EINSTIEG');
+		await expect(page.locator('svg.route-sign-svg').first()).toContainText('SCHRAUBER');
+		await expect(page.locator('svg.route-sign-svg').first()).toContainText('SCHWIERIGKEIT (UIAA)');
+		await expect(page.locator('svg.route-sign-svg').first()).not.toContainText('Name');
+
+		// Download real A6 vector PDF & verify %PDF header
+		const [download] = await Promise.all([
+			page.waitForEvent('download'),
+			page.click('#route-signs-pdf-btn')
+		]);
+		expect(download.suggestedFilename()).toBe('routenschilder-a6-4-17-42.pdf');
+		const downloadedPath = await download.path();
+		expect(downloadedPath).toBeTruthy();
+		if (downloadedPath) {
+			const header = fs.readFileSync(downloadedPath).subarray(0, 5).toString('utf8');
+			expect(header).toBe('%PDF-');
+		}
+
+		// Navigate back to Admin -> switch to QR-Sticker (A4) -> verify edge-case checks still pass
+		await page.click('.back-btn');
+		await expect(page).toHaveURL(/\/admin$/);
+		await page.click('#tab-qr');
+		await page.click('#print-tool-stickers');
 		await page.fill('#admin-qr-from', '200');
 		await page.fill('#admin-qr-to', '210');
 		await expect(page.locator('#open-qr-print-btn')).toBeDisabled();

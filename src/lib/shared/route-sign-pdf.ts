@@ -1,8 +1,8 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import firaSansCondensedRegularDataUrl from '#lib/assets/fonts/FiraSansCondensed-Regular.ttf?inline';
 import jetBrainsMonoExtraBoldDataUrl from '#lib/assets/fonts/JetBrainsMono-ExtraBold.ttf?inline';
 import plusJakartaBoldDataUrl from '#lib/assets/fonts/PlusJakartaSans-Bold.ttf?inline';
-import plusJakartaSemiBoldDataUrl from '#lib/assets/fonts/PlusJakartaSans-SemiBold.ttf?inline';
 import { OFFICIAL_DAV_LOGO } from './dav-logo.js';
 import { buildTagUrl, formatTagDisplayNumber, generateQrMatrix } from './qr.js';
 import {
@@ -44,7 +44,7 @@ function decodeBase64DataUrl(dataUrl: string): Uint8Array {
 }
 
 let cachedFontBytes: {
-	sansSemiBold: Uint8Array;
+	davSectionSans: Uint8Array;
 	sansBold: Uint8Array;
 	monoExtraBold: Uint8Array;
 } | null = null;
@@ -52,7 +52,7 @@ let cachedFontBytes: {
 function getEmbeddedFontBytes() {
 	if (!cachedFontBytes) {
 		cachedFontBytes = {
-			sansSemiBold: decodeBase64DataUrl(plusJakartaSemiBoldDataUrl),
+			davSectionSans: decodeBase64DataUrl(firaSansCondensedRegularDataUrl),
 			sansBold: decodeBase64DataUrl(plusJakartaBoldDataUrl),
 			monoExtraBold: decodeBase64DataUrl(jetBrainsMonoExtraBoldDataUrl)
 		};
@@ -155,7 +155,12 @@ export async function generateRouteSignsPdf(
 	pdfDoc.setCreator('DAV Crowd Grader');
 
 	const fontBytes = getEmbeddedFontBytes();
-	const fontSansSemiBold = await pdfDoc.embedFont(fontBytes.sansSemiBold, { subset: true });
+	// FiraSansCondensed-Regular.ttf is already Latin+German subsetted (~65 KB); disable pdf-lib's
+	// fontkit subsetter here to avoid known glyph-drop bugs on Fira Sans tables, and skip embedding
+	// when no section subtitle is rendered.
+	const fontDavSection = sectionSubtitle
+		? await pdfDoc.embedFont(fontBytes.davSectionSans, { subset: false })
+		: null;
 	const fontSansBold = await pdfDoc.embedFont(fontBytes.sansBold, { subset: true });
 	const fontMonoExtraBold = await pdfDoc.embedFont(fontBytes.monoExtraBold, { subset: true });
 
@@ -239,13 +244,15 @@ export async function generateRouteSignsPdf(
 	const davOriginYPt =
 		pageHeightPt - layout.davLogoBox.y * MM_TO_PT + OFFICIAL_DAV_LOGO.cropY * davScalePt;
 
-	const subtitleFontPt = fitFontSizePt(
-		fontSansSemiBold,
-		sectionSubtitle,
-		8.8,
-		6.4,
-		layout.davSubtitleMaxWidthMm * MM_TO_PT
-	);
+	const subtitleFontPt = fontDavSection
+		? fitFontSizePt(
+				fontDavSection,
+				sectionSubtitle,
+				layout.davSubtitleBaseFontPt,
+				7.0,
+				layout.davSubtitleMaxWidthMm * MM_TO_PT
+			)
+		: layout.davSubtitleBaseFontPt;
 
 	const mmY = (yMm: number) => pageHeightPt - yMm * MM_TO_PT;
 
@@ -269,13 +276,13 @@ export async function generateRouteSignsPdf(
 			color: cBlack
 		});
 
-		if (sectionSubtitle) {
+		if (sectionSubtitle && fontDavSection) {
 			page.drawText(sectionSubtitle, {
 				x: layout.davSubtitlePos.x * MM_TO_PT,
 				y: mmY(layout.davSubtitlePos.y),
 				size: subtitleFontPt,
-				font: fontSansSemiBold,
-				color: cInkPrimary
+				font: fontDavSection,
+				color: cBlack
 			});
 		}
 

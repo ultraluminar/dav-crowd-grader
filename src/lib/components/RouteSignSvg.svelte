@@ -40,7 +40,11 @@
 	const displayNumber = $derived(formatTagDisplayNumber(tagId));
 	const cleanSubtitle = $derived(sectionSubtitle.trim());
 	const subtitleFontMm = $derived(
-		getFittedSubtitleFontSizePt(cleanSubtitle, layout.davSubtitleMaxWidthMm) * PT_TO_MM
+		getFittedSubtitleFontSizePt(
+			cleanSubtitle,
+			layout.davSubtitleMaxWidthMm,
+			layout.davSubtitleBaseFontPt
+		) * PT_TO_MM
 	);
 	const tagNumberFontPt = $derived(getTagNumberFontSizePt(displayNumber));
 	const tagNumberFontMm = $derived(tagNumberFontPt * PT_TO_MM);
@@ -213,9 +217,9 @@
 		<text
 			x={layout.davSubtitlePos.x}
 			y={layout.davSubtitlePos.y}
-			fill={ROUTE_SIGN_COLORS.inkPrimary.hex}
-			font-family="var(--font-sans)"
-			font-weight="600"
+			fill={ROUTE_SIGN_COLORS.black.hex}
+			font-family="'DAV Section Sans', 'Fira Sans Condensed', var(--font-sans)"
+			font-weight="400"
 			font-size={subtitleFontMm}
 		>
 			{cleanSubtitle}
@@ -370,6 +374,14 @@
 </svg>
 
 <style>
+	@font-face {
+		font-family: 'DAV Section Sans';
+		font-style: normal;
+		font-weight: 400;
+		font-display: block;
+		src: url('../assets/fonts/FiraSansCondensed-Regular.ttf') format('truetype');
+	}
+
 	.route-sign-svg {
 		display: block;
 		width: 100%;

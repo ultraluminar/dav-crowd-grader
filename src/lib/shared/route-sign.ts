@@ -74,6 +74,8 @@ export interface RouteSignLayout {
 	/** Top-left rect covering the cropped official DAV SVG (green emblem + "Deutscher Alpenverein"). */
 	davLogoBox: RectMm;
 	davSubtitlePos: PointMm;
+	/** Base font size (pt) matching the exact cap-height of "Deutscher Alpenverein" in Fira Sans Condensed. */
+	davSubtitleBaseFontPt: number;
 	davSubtitleMaxWidthMm: number;
 	/** Right-aligned anchor for the giant naked route number (no border or "SCHILD" label). */
 	tagNumberRightX: number;
@@ -125,15 +127,25 @@ export function computeRouteSignLayout(
 	const bottomLimit = A6_HEIGHT_MM - marginBottom; // 143.5 mm
 	const gap = 1.8;
 
-	// 1. Header row: Compact official DAV SVG logo + section subtitle (left) | Giant naked tag number (right)
+	// 1. Header row: Compact official DAV SVG logo + matched section subtitle (left) | Giant naked tag number (right)
 	const davLogoW = 35.0;
 	const davScale = davLogoW / OFFICIAL_DAV_LOGO.cropWidth;
 	const davFullH = Number((OFFICIAL_DAV_LOGO.fullHeight * davScale).toFixed(2)); // ~15.72 mm
 
-	const davLogoBox: RectMm = { x: marginX, y: top, w: davLogoW, h: davFullH };
-	const davSubtitlePos: PointMm = { x: marginX, y: Number((top + davFullH + 3.15).toFixed(2)) };
+	// Match "Sektion ..." cap-height, baseline rhythm (1.466× cap-height, measured from official DAV Sektion Worms logo),
+	// and condensed humanist proportions (Fira Sans Condensed Regular, capHeight/unitsPerEm = 0.688) to "Deutscher Alpenverein".
+	const wordmarkCapHeightMm = OFFICIAL_DAV_LOGO.wordmarkCapHeight * davScale; // ~2.634 mm
+	const wordmarkBaselineMm = top + OFFICIAL_DAV_LOGO.wordmarkBaselineOffset * davScale; // top + ~14.894 mm
+	const davSubtitleBaseFontPt = Number(((wordmarkCapHeightMm * MM_TO_PT) / 0.688).toFixed(2)); // ~10.85 pt
+	const davSubtitleBaselineY = Number(
+		(wordmarkBaselineMm + wordmarkCapHeightMm * 1.466).toFixed(2)
+	); // top + ~18.76 mm
 
-	const headerContentH = davFullH + 4.1; // ~19.82 mm compact header height
+	const davLogoBox: RectMm = { x: marginX, y: top, w: davLogoW, h: davFullH };
+	const davSubtitlePos: PointMm = { x: marginX, y: davSubtitleBaselineY };
+
+	// Reserve clean descender room (~1.3 mm below subtitle baseline, e.g. "Sektion Augsburg")
+	const headerContentH = Number((davSubtitleBaselineY - top + 1.35).toFixed(2)); // ~20.11 mm
 	const tagNumberRightX = Number((marginX + contentW).toFixed(2)); // 100.5 mm
 	const tagNumberMaxWidthMm = Number((contentW - davLogoW - 4.0).toFixed(2)); // 57 mm
 	const tagNumberCenterY = Number((top + headerContentH * 0.49).toFixed(2));
@@ -142,7 +154,7 @@ export function computeRouteSignLayout(
 	const davSubtitleMaxWidthMm = Number((contentW - 39.0).toFixed(2)); // 57 mm
 
 	const headerBottom = top + headerContentH;
-	const dividerY = Number((headerBottom + 1.3).toFixed(2));
+	const dividerY = Number((headerBottom + 1.2).toFixed(2));
 	const rowMidY = Number((dividerY + 1.9).toFixed(2));
 
 	const remainingForRows = bottomLimit - rowMidY;
@@ -210,6 +222,7 @@ export function computeRouteSignLayout(
 		gridGapMm: gap,
 		davLogoBox,
 		davSubtitlePos,
+		davSubtitleBaseFontPt,
 		davSubtitleMaxWidthMm,
 		tagNumberRightX,
 		tagNumberCenterY,
@@ -591,8 +604,13 @@ export function getFittedTextFontSizePt(
 }
 
 /**
- * Computes a fitted font size (in pt) for the section subtitle under the official DAV logo.
+ * Computes a fitted font size (in pt) for the Fira Sans Condensed section subtitle under the official DAV logo,
+ * preserving the exact cap-height of "Deutscher Alpenverein" unless an unusually long name exceeds maxWidthMm.
  */
-export function getFittedSubtitleFontSizePt(text: string, maxWidthMm: number): number {
-	return getFittedTextFontSizePt(text, maxWidthMm, 8.8, 6.4, 0.205);
+export function getFittedSubtitleFontSizePt(
+	text: string,
+	maxWidthMm: number,
+	basePt: number = 10.85
+): number {
+	return getFittedTextFontSizePt(text, maxWidthMm, basePt, 7.0, 0.16);
 }

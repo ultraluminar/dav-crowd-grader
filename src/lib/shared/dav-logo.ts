@@ -9,6 +9,10 @@ export interface OfficialDavLogo {
 	cropWidth: number;
 	/** Total cropped height from top of green emblem to bottom of "Deutscher Alpenverein" wordmark. */
 	fullHeight: number;
+	/** Cap-height of "Deutscher Alpenverein" in SVG units (D top 111.96 to baseline 133.29). */
+	wordmarkCapHeight: number;
+	/** Baseline offset of "Deutscher Alpenverein" below cropY (133.29 - 12.66). */
+	wordmarkBaselineOffset: number;
 	/** Official DAV RGB brand green from DAVLogo-cl_RGB.svg (#50AE2F). */
 	brandGreenHex: string;
 	/** Vector path for the green emblem box with organic Edelweiss & "DAV" cutouts. */
@@ -41,6 +45,8 @@ export const OFFICIAL_DAV_LOGO: OfficialDavLogo = {
 	cropY: 12.66,
 	cropWidth: 283.47,
 	fullHeight: 127.34,
+	wordmarkCapHeight: 21.33,
+	wordmarkBaselineOffset: 120.63,
 	brandGreenHex: '#50AE2F',
 	emblemPath,
 	wordmarkPath

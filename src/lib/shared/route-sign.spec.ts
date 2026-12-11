@@ -25,6 +25,12 @@ describe('A6 route sign layout, parsing & vector PDF generator', () => {
 		expect(OFFICIAL_DAV_LOGO.emblemPath.length).toBeGreaterThan(1000);
 		expect(OFFICIAL_DAV_LOGO.wordmarkPath.length).toBeGreaterThan(1000);
 		expect(OFFICIAL_DAV_LOGO.brandGreenHex).toBe('#50AE2F');
+
+		const layout = computeRouteSignLayout(30);
+		const davScale = layout.davLogoBox.w / OFFICIAL_DAV_LOGO.cropWidth;
+		const expectedCapHeightMm = OFFICIAL_DAV_LOGO.wordmarkCapHeight * davScale;
+		const actualSubtitleCapHeightMm = (layout.davSubtitleBaseFontPt * 0.688) / MM_TO_PT;
+		expect(actualSubtitleCapHeightMm).toBeCloseTo(expectedCapHeightMm, 2);
 	});
 
 	it('derives clean section subtitles by stripping redundant DAV prefixes', () => {

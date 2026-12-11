@@ -141,8 +141,15 @@ export function computeRouteSignLayout(
 		(wordmarkBaselineMm + wordmarkCapHeightMm * 1.466).toFixed(2)
 	); // top + ~18.76 mm
 
+	// Compensate for the left side-bearing of "D" in "Deutscher Alpenverein" (~0.078 em) so the
+	// subtitle shares the exact same typographic text-frame origin as official DAV section logos
+	// (e.g. "S" in "Sektion Worms" sits optically aligned at ~-0.082× cap-height relative to "D").
+	const davSubtitleOpticalOffsetMm = davSubtitleBaseFontPt * PT_TO_MM * 0.078;
 	const davLogoBox: RectMm = { x: marginX, y: top, w: davLogoW, h: davFullH };
-	const davSubtitlePos: PointMm = { x: marginX, y: davSubtitleBaselineY };
+	const davSubtitlePos: PointMm = {
+		x: Number((marginX - davSubtitleOpticalOffsetMm).toFixed(2)),
+		y: davSubtitleBaselineY
+	};
 
 	// Reserve clean descender room (~1.3 mm below subtitle baseline, e.g. "Sektion Augsburg")
 	const headerContentH = Number((davSubtitleBaselineY - top + 1.35).toFixed(2)); // ~20.11 mm

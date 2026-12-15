@@ -9,6 +9,7 @@ import {
 	buildWallPosterCopy,
 	clampSampleTagId,
 	computeWallPosterLayout,
+	fitMonoDisplayText,
 	formatPosterDisplayUrl,
 	formatSessionTtlLabel,
 	parseRichSegments,
@@ -37,6 +38,19 @@ describe('DIN A4 wall poster layout, copy & vector PDF generator', () => {
 		expect(clampSampleTagId(999, 50)).toBe(50);
 		expect(clampSampleTagId(-5, 50)).toBe(1);
 		expect(WALL_POSTER_PDF_FILENAME).toBe('anleitung-routenschilder-a4.pdf');
+
+		// Short domain stays untouched; overly long domain scales to minPt and truncates safely with ellipsis
+		const shortHost = fitMonoDisplayText('grad.dav-worms.de', 24.4, 5.7, 3.8);
+		expect(shortHost.text).toBe('grad.dav-worms.de');
+		const longHost = fitMonoDisplayText(
+			'grad.dav-sektion-musterstadt-oberbayern.de/klettern',
+			24.4,
+			5.7,
+			3.8
+		);
+		expect(longHost.fontSizePt).toBe(3.8);
+		expect(longHost.text.endsWith('…')).toBe(true);
+		expect(longHost.text.length).toBeLessThanOrEqual(30);
 	});
 
 	it('produces timeless German wall-poster copy with two-line Median footer and dynamic config values', () => {
@@ -109,6 +123,19 @@ describe('DIN A4 wall poster layout, copy & vector PDF generator', () => {
 			expect(layout.heroBox.y).toBeGreaterThan(layout.leadLineY);
 			expect(layout.signOriginX + layout.signWidthMm).toBeLessThan(layout.calloutX);
 			expect(layout.schwierigkeitDropY).toBeLessThan(layout.heroBox.y + layout.heroBox.h);
+
+			// Staggered pointer lanes stay cleanly inside the gap between sign and callouts with zero vertical overlap
+			const signRight = layout.signOriginX + layout.signWidthMm;
+			for (const midX of layout.pointerMidXs) {
+				expect(midX).toBeGreaterThan(signRight + 2.0);
+				expect(midX).toBeLessThan(layout.calloutX - 2.0);
+			}
+			expect(layout.pointerMidXs[0]).toBeLessThan(layout.pointerMidXs[1]);
+			expect(layout.pointerMidXs[1]).toBeLessThan(layout.pointerMidXs[2]);
+			// Pointer 3 (QR card) and Pointer 4 (Schwierigkeit) share lane 3 but stay strictly separated vertically
+			expect(layout.qrCardAnchor.y).toBeLessThan(
+				layout.calloutYTops[3] + layout.calloutBadgeRadiusMm
+			);
 			expect(layout.cardsY).toBeGreaterThan(layout.heroBox.y + layout.heroBox.h);
 			expect(layout.bottomY).toBeGreaterThan(layout.cardsY + layout.cardsHeightMm);
 			expect(layout.bottomY + layout.bottomHeightMm).toBeLessThanOrEqual(A4_HEIGHT_MM - 10);
@@ -191,5 +218,15 @@ describe('DIN A4 wall poster layout, copy & vector PDF generator', () => {
 		const withTj = (await extractPageStreamText(withSubtitle)).match(/\bTj\b/g)?.length ?? 0;
 		const withoutTj = (await extractPageStreamText(withoutSubtitle)).match(/\bTj\b/g)?.length ?? 0;
 		expect(withTj).toBe(withoutTj + 2);
+
+		// Long section domain + max hold clearance (50 mm) still generates a clean 1-page A4 PDF
+		const longDomainPdf = await generateWallPosterPdf({
+			baseUrl: 'https://grad.dav-sektion-musterstadt-oberbayern.de/klettern',
+			sectionSubtitle: 'Sektion Musterstadt-Oberbayern',
+			sampleTagId: 142,
+			holdClearanceMm: MAX_HOLD_CLEARANCE_MM
+		});
+		const loadedLong = await PDFDocument.load(longDomainPdf);
+		expect(loadedLong.getPageCount()).toBe(1);
 	});
 });

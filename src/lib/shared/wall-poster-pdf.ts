@@ -1,5 +1,5 @@
 import fontkit from '@pdf-lib/fontkit';
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { LineCapStyle, PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import firaSansCondensedRegularDataUrl from '#lib/assets/fonts/FiraSansCondensed-Regular.ttf?inline';
 import jetBrainsMonoExtraBoldDataUrl from '#lib/assets/fonts/JetBrainsMono-ExtraBold.ttf?inline';
 import plusJakartaBoldDataUrl from '#lib/assets/fonts/PlusJakartaSans-Bold.ttf?inline';
@@ -94,6 +94,29 @@ function fitFontSizePt(
 	const width = font.widthOfTextAtSize(text, preferredPt);
 	if (width <= maxWidthPt || width === 0) return preferredPt;
 	return Math.max(minPt, preferredPt * (maxWidthPt / width));
+}
+
+function fitOrTruncateText(
+	font: PDFFont,
+	text: string,
+	preferredPt: number,
+	minPt: number,
+	maxWidthPt: number
+): { text: string; sizePt: number } {
+	if (!text) return { text: '', sizePt: preferredPt };
+	const sizePt = fitFontSizePt(font, text, preferredPt, minPt, maxWidthPt);
+	if (font.widthOfTextAtSize(text, sizePt) <= maxWidthPt) {
+		return { text, sizePt };
+	}
+	const ellipsis = '…';
+	let end = text.length - 1;
+	while (
+		end > 1 &&
+		font.widthOfTextAtSize(`${text.slice(0, end)}${ellipsis}`, sizePt) > maxWidthPt
+	) {
+		end--;
+	}
+	return { text: `${text.slice(0, Math.max(1, end))}${ellipsis}`, sizePt };
 }
 
 interface RichWordToken {
@@ -755,7 +778,8 @@ export async function generateWallPosterPdf(
 		y: pageHeightPt,
 		scale: MM_TO_PT,
 		borderColor: c.holdHighlight,
-		borderWidth: 1.35
+		borderWidth: 1.35,
+		borderLineCap: LineCapStyle.Round
 	});
 	page.drawCircle({
 		x: hold.mainBolt.x * MM_TO_PT,
@@ -794,28 +818,31 @@ export async function generateWallPosterPdf(
 	const drawPointerElbow = (
 		startX: number,
 		startY: number,
+		midX: number,
 		endX: number,
 		endY: number,
 		color: ReturnType<typeof rgb>
 	) => {
-		const midX = layout.pointerMidX;
 		page.drawLine({
 			start: { x: startX * MM_TO_PT, y: mmY(startY) },
 			end: { x: midX * MM_TO_PT, y: mmY(startY) },
 			thickness: pointerThickness,
-			color
+			color,
+			lineCap: LineCapStyle.Round
 		});
 		page.drawLine({
 			start: { x: midX * MM_TO_PT, y: mmY(startY) },
 			end: { x: midX * MM_TO_PT, y: mmY(endY) },
 			thickness: pointerThickness,
-			color
+			color,
+			lineCap: LineCapStyle.Round
 		});
 		page.drawLine({
 			start: { x: midX * MM_TO_PT, y: mmY(endY) },
 			end: { x: endX * MM_TO_PT, y: mmY(endY) },
 			thickness: pointerThickness,
-			color
+			color,
+			lineCap: LineCapStyle.Round
 		});
 		page.drawCircle({
 			x: startX * MM_TO_PT,
@@ -828,6 +855,7 @@ export async function generateWallPosterPdf(
 	drawPointerElbow(
 		layout.tagNumberAnchor.x,
 		layout.tagNumberAnchor.y,
+		layout.pointerMidXs[0],
 		layout.calloutX + badgeR,
 		layout.calloutYTops[0] + badgeR,
 		c.davGreen
@@ -835,6 +863,7 @@ export async function generateWallPosterPdf(
 	drawPointerElbow(
 		layout.middleRowAnchor.x,
 		layout.middleRowAnchor.y,
+		layout.pointerMidXs[1],
 		layout.calloutX + badgeR,
 		layout.calloutYTops[1] + badgeR,
 		c.davGreen
@@ -842,6 +871,7 @@ export async function generateWallPosterPdf(
 	drawPointerElbow(
 		layout.qrCardAnchor.x,
 		layout.qrCardAnchor.y,
+		layout.pointerMidXs[2],
 		layout.calloutX + badgeR,
 		layout.calloutYTops[2] + badgeR,
 		c.davGreen
@@ -852,31 +882,35 @@ export async function generateWallPosterPdf(
 		const sx = layout.schwierigkeitBottomAnchor.x;
 		const sy = layout.schwierigkeitBottomAnchor.y;
 		const dropY = layout.schwierigkeitDropY;
-		const turnX = layout.pointerMidX;
+		const turnX = layout.pointerMidXs[3];
 		const ey = layout.calloutYTops[3] + badgeR;
 		page.drawLine({
 			start: { x: sx * MM_TO_PT, y: mmY(sy) },
 			end: { x: sx * MM_TO_PT, y: mmY(dropY) },
 			thickness: pointerThickness,
-			color: c.forest
+			color: c.forest,
+			lineCap: LineCapStyle.Round
 		});
 		page.drawLine({
 			start: { x: sx * MM_TO_PT, y: mmY(dropY) },
 			end: { x: turnX * MM_TO_PT, y: mmY(dropY) },
 			thickness: pointerThickness,
-			color: c.forest
+			color: c.forest,
+			lineCap: LineCapStyle.Round
 		});
 		page.drawLine({
 			start: { x: turnX * MM_TO_PT, y: mmY(dropY) },
 			end: { x: turnX * MM_TO_PT, y: mmY(ey) },
 			thickness: pointerThickness,
-			color: c.forest
+			color: c.forest,
+			lineCap: LineCapStyle.Round
 		});
 		page.drawLine({
 			start: { x: turnX * MM_TO_PT, y: mmY(ey) },
 			end: { x: (layout.calloutX + badgeR) * MM_TO_PT, y: mmY(ey) },
 			thickness: pointerThickness,
-			color: c.forest
+			color: c.forest,
+			lineCap: LineCapStyle.Round
 		});
 		page.drawCircle({
 			x: sx * MM_TO_PT,
@@ -1044,7 +1078,7 @@ export async function generateWallPosterPdf(
 		end: { x: (mg.x + mg.w - 10) * MM_TO_PT, y: mmY(layout.medianTileCenterY) },
 		thickness: 0.45 * MM_TO_PT,
 		color: c.borderMid,
-		dashArray: [2.0, 2.0]
+		dashArray: [2.0 * MM_TO_PT, 2.0 * MM_TO_PT]
 	});
 
 	WALL_POSTER_MEDIAN_SAMPLES.forEach((sample, i) => {
@@ -1241,18 +1275,21 @@ export async function generateWallPosterPdf(
 		c.inkPrimary,
 		sq.w - 2.4
 	);
-	drawCenteredText(
-		page,
-		mmY,
+	const fittedHost = fitOrTruncateText(
 		fontMonoExtraBold,
 		displayHost,
-		sq.x + sq.w / 2,
-		sq.y + 35.6,
 		5.7,
-		c.forest,
-		sq.w - 2.4,
-		3.6
+		3.8,
+		(sq.w - 2.4) * MM_TO_PT
 	);
+	const fittedHostWidthPt = fontMonoExtraBold.widthOfTextAtSize(fittedHost.text, fittedHost.sizePt);
+	page.drawText(fittedHost.text, {
+		x: (sq.x + sq.w / 2) * MM_TO_PT - fittedHostWidthPt / 2,
+		y: mmY(sq.y + 35.6),
+		size: fittedHost.sizePt,
+		font: fontMonoExtraBold,
+		color: c.forest
+	});
 
 	return pdfDoc.save();
 }

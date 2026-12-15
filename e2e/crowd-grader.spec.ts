@@ -162,8 +162,10 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 	test('admin executes single-tag reset/undo, cycle switch/undo, and QR print edge-case checks', async ({
 		page
 	}) => {
-		// Unauthenticated access to /admin/route-signs redirects cleanly to /admin login
+		// Unauthenticated access to /admin/route-signs and /admin/wall-poster redirects cleanly to /admin login
 		await page.goto('/admin/route-signs');
+		await expect(page).toHaveURL(/\/admin$/);
+		await page.goto('/admin/wall-poster');
 		await expect(page).toHaveURL(/\/admin$/);
 
 		await gotoHydrated(page, '/admin');

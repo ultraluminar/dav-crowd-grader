@@ -21,6 +21,7 @@
 		computeWallPosterLayout,
 		DEFAULT_POSTER_SAMPLE_TAG_ID,
 		estimateTextWidthMm,
+		fitMonoDisplayText,
 		formatPosterDisplayUrl,
 		parseRichSegments,
 		WALL_POSTER_COLORS,
@@ -118,9 +119,10 @@
 	const routeQrScale = $derived((sl.qrDrawRect.w * s) / routeQrSvg.viewBoxSize);
 	const homeQrScale = $derived(layout.startQrDrawRect.w / homeQrSvg.viewBoxSize);
 
-	const displayHostFontMm = $derived(
-		getFittedTextFontSizePt(displayHost, layout.startQrCardBox.w - 2.4, 5.7, 3.6, 0.215) * PT_TO_MM
+	const fittedDisplayHost = $derived(
+		fitMonoDisplayText(displayHost, layout.startQrCardBox.w - 2.4, 5.7, 3.8)
 	);
+	const displayHostFontMm = $derived(fittedDisplayHost.fontSizePt * PT_TO_MM);
 
 	// Wrapped pure-SVG lines for rich body copy
 	const leadSegments = $derived(parseRichSegments(copy.leadLine));
@@ -602,27 +604,27 @@
 	<!-- Pointer lines from miniature sign to the 4 callouts -->
 	<g fill="none" stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round">
 		<polyline
-			points="{layout.tagNumberAnchor.x},{layout.tagNumberAnchor.y} {layout.pointerMidX},{layout
-				.tagNumberAnchor.y} {layout.pointerMidX},{layout.calloutYTops[0] +
+			points="{layout.tagNumberAnchor.x},{layout.tagNumberAnchor.y} {layout.pointerMidXs[0]},{layout
+				.tagNumberAnchor.y} {layout.pointerMidXs[0]},{layout.calloutYTops[0] +
 				badgeR} {badgeEndX},{layout.calloutYTops[0] + badgeR}"
 			stroke={C.davGreen.hex}
 		/>
 		<polyline
-			points="{layout.middleRowAnchor.x},{layout.middleRowAnchor.y} {layout.pointerMidX},{layout
-				.middleRowAnchor.y} {layout.pointerMidX},{layout.calloutYTops[1] +
+			points="{layout.middleRowAnchor.x},{layout.middleRowAnchor.y} {layout.pointerMidXs[1]},{layout
+				.middleRowAnchor.y} {layout.pointerMidXs[1]},{layout.calloutYTops[1] +
 				badgeR} {badgeEndX},{layout.calloutYTops[1] + badgeR}"
 			stroke={C.davGreen.hex}
 		/>
 		<polyline
-			points="{layout.qrCardAnchor.x},{layout.qrCardAnchor.y} {layout.pointerMidX},{layout
-				.qrCardAnchor.y} {layout.pointerMidX},{layout.calloutYTops[2] + badgeR} {badgeEndX},{layout
-				.calloutYTops[2] + badgeR}"
+			points="{layout.qrCardAnchor.x},{layout.qrCardAnchor.y} {layout.pointerMidXs[2]},{layout
+				.qrCardAnchor.y} {layout.pointerMidXs[2]},{layout.calloutYTops[2] +
+				badgeR} {badgeEndX},{layout.calloutYTops[2] + badgeR}"
 			stroke={C.davGreen.hex}
 		/>
 		<polyline
 			points="{layout.schwierigkeitBottomAnchor.x},{layout.schwierigkeitBottomAnchor.y} {layout
-				.schwierigkeitBottomAnchor
-				.x},{layout.schwierigkeitDropY} {layout.pointerMidX},{layout.schwierigkeitDropY} {layout.pointerMidX},{layout
+				.schwierigkeitBottomAnchor.x},{layout.schwierigkeitDropY} {layout
+				.pointerMidXs[3]},{layout.schwierigkeitDropY} {layout.pointerMidXs[3]},{layout
 				.calloutYTops[3] + badgeR} {badgeEndX},{layout.calloutYTops[3] + badgeR}"
 			stroke={C.forest.hex}
 		/>
@@ -1097,7 +1099,7 @@
 		font-weight="800"
 		font-size={displayHostFontMm}
 	>
-		{displayHost}
+		{fittedDisplayHost.text}
 	</text>
 </svg>
 

@@ -185,6 +185,36 @@ export function formatPosterDisplayUrl(baseUrl: string): string {
 }
 
 /**
+ * Fits a monospace display URL inside a fixed millimeter box: scales down to `minPt` first,
+ * then safely truncates with an ellipsis (`…`) if still too wide (JetBrains Mono advance = 0.6 em).
+ */
+export function fitMonoDisplayText(
+	text: string,
+	maxWidthMm: number,
+	preferredPt: number,
+	minPt: number
+): { text: string; fontSizePt: number } {
+	if (!text) return { text: '', fontSizePt: preferredPt };
+	const charFactorMmPerPt = 0.6 * PT_TO_MM;
+	const preferredWidthMm = text.length * preferredPt * charFactorMmPerPt;
+	if (preferredWidthMm <= maxWidthMm) {
+		return { text, fontSizePt: preferredPt };
+	}
+	const scaledPt = maxWidthMm / (text.length * charFactorMmPerPt);
+	if (scaledPt >= minPt) {
+		return { text, fontSizePt: Number(scaledPt.toFixed(2)) };
+	}
+	const maxChars = Math.max(2, Math.floor(maxWidthMm / (minPt * charFactorMmPerPt)));
+	if (text.length <= maxChars) {
+		return { text, fontSizePt: minPt };
+	}
+	return {
+		text: `${text.slice(0, maxChars - 1)}…`,
+		fontSizePt: minPt
+	};
+}
+
+/**
  * Builds a realistic example member-number suffix matching the section's configured digit count.
  */
 export function buildExampleMemberSuffix(memberIdDigits: number): string {
@@ -388,7 +418,8 @@ export interface WallPosterLayout {
 	calloutTextX: number;
 	calloutTextWidthMm: number;
 	calloutYTops: readonly [number, number, number, number];
-	pointerMidX: number;
+	/** Staggered vertical elbow X positions (one per callout) guaranteeing planar, zero-overlap routing across 15..50 mm hold clearance. */
+	pointerMidXs: readonly [number, number, number, number];
 	tagNumberAnchor: PointMm;
 	middleRowAnchor: PointMm;
 	qrCardAnchor: PointMm;
@@ -594,7 +625,13 @@ export function computeWallPosterLayout(
 	const calloutTextX = Number((calloutX + calloutBadgeRadiusMm * 2 + 2.8).toFixed(2));
 	const calloutTextWidthMm = Number((calloutWidthMm - (calloutBadgeRadiusMm * 2 + 2.8)).toFixed(2));
 	const calloutYTops = [59.5, 86.5, 109.0, 135.8] as const;
-	const pointerMidX = Number(((signOriginX + signWidthMm + calloutX) / 2).toFixed(2));
+	const pointerBaseMidX = (signOriginX + signWidthMm + calloutX) / 2;
+	const pointerMidXs = [
+		Number((pointerBaseMidX - 2.3).toFixed(2)),
+		Number(pointerBaseMidX.toFixed(2)),
+		Number((pointerBaseMidX + 2.3).toFixed(2)),
+		Number((pointerBaseMidX + 2.3).toFixed(2))
+	] as const;
 
 	const tagNumberAnchor: PointMm = {
 		x: Number((tx(signLayout.tagNumberRightX) + 0.8).toFixed(2)),
@@ -715,7 +752,7 @@ export function computeWallPosterLayout(
 		calloutTextX,
 		calloutTextWidthMm,
 		calloutYTops,
-		pointerMidX,
+		pointerMidXs,
 		tagNumberAnchor,
 		middleRowAnchor,
 		qrCardAnchor,

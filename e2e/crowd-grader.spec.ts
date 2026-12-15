@@ -162,8 +162,10 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 	test('admin executes single-tag reset/undo, cycle switch/undo, and QR print edge-case checks', async ({
 		page
 	}) => {
-		// Unauthenticated access to /admin/route-signs redirects cleanly to /admin login
+		// Unauthenticated access to /admin/route-signs and /admin/wall-poster redirects cleanly to /admin login
 		await page.goto('/admin/route-signs');
+		await expect(page).toHaveURL(/\/admin$/);
+		await page.goto('/admin/wall-poster');
 		await expect(page).toHaveURL(/\/admin$/);
 
 		await gotoHydrated(page, '/admin');
@@ -243,6 +245,39 @@ test.describe.serial('DAV Crowd Grader E2E', () => {
 		if (downloadedPath) {
 			const header = fs.readFileSync(downloadedPath).subarray(0, 5).toString('utf8');
 			expect(header).toBe('%PDF-');
+		}
+
+		// Navigate back to Admin -> switch to Aushang (A4) -> verify live SVG preview & real DIN A4 PDF download
+		await page.click('.back-btn');
+		await expect(page).toHaveURL(/\/admin$/);
+		await page.click('#tab-qr');
+		await page.click('#print-tool-poster');
+		await page.fill('#admin-poster-section', 'Sektion Worms');
+		await page.fill('#admin-poster-tag', '42');
+		await expect(page.locator('#open-wall-poster-btn')).toBeEnabled();
+		await page.click('#open-wall-poster-btn');
+
+		await expect(page).toHaveURL(/\/admin\/wall-poster/);
+		await expect(page.locator('svg.wall-poster-svg')).toHaveCount(1);
+		await expect(page.locator('svg.wall-poster-svg')).toContainText('So funktionieren');
+		await expect(page.locator('svg.wall-poster-svg')).toContainText('unsere Routenschilder');
+		await expect(page.locator('svg.wall-poster-svg')).not.toContainText('neuen Routenschilder');
+		await expect(page.locator('svg.wall-poster-svg')).toContainText('Sektion Worms');
+		await expect(page.locator('svg.wall-poster-svg')).toContainText('#42');
+		await expect(page.locator('svg.wall-poster-svg')).toContainText('Warum der Median?');
+		await expect(page.locator('#poster-base-url-input')).toBeVisible();
+		await expect(page.locator('.controls-card')).toContainText('/r/42');
+
+		const [posterDownload] = await Promise.all([
+			page.waitForEvent('download'),
+			page.click('#wall-poster-pdf-btn')
+		]);
+		expect(posterDownload.suggestedFilename()).toBe('anleitung-routenschilder-a4.pdf');
+		const posterPath = await posterDownload.path();
+		expect(posterPath).toBeTruthy();
+		if (posterPath) {
+			const posterHeader = fs.readFileSync(posterPath).subarray(0, 5).toString('utf8');
+			expect(posterHeader).toBe('%PDF-');
 		}
 
 		// Navigate back to Admin -> switch to QR-Sticker (A4) -> verify edge-case checks still pass

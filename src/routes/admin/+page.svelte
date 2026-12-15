@@ -42,6 +42,7 @@
 		parseTagSelectionInput,
 		type RouteSignSelectionMode
 	} from '#lib/shared/route-sign.js';
+	import { clampSampleTagId, DEFAULT_POSTER_SAMPLE_TAG_ID } from '#lib/shared/wall-poster.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -117,7 +118,20 @@
 	let syncFeedback = $state<{ type: 'success' | 'error'; text: string } | null>(null);
 
 	// Print & signs tab sub-mode
-	let printTool = $state<'signs' | 'stickers'>('signs');
+	let printTool = $state<'signs' | 'poster' | 'stickers'>('signs');
+
+	// A4 wall-poster quick-launch state
+	let posterSampleTagId = $derived(clampSampleTagId(DEFAULT_POSTER_SAMPLE_TAG_ID, data.maxTagId));
+	let posterSectionSubtitle = $derived(deriveRouteSignSectionSubtitle(data.sectionName));
+	let posterBaseUrl = $derived(data.authenticated ? data.publicBaseUrl : '');
+	let posterClearanceMm = $state(DEFAULT_HOLD_CLEARANCE_MM);
+	let posterCaption = $state(DEFAULT_ROUTE_SIGN_CAPTION);
+
+	const posterTagValid = $derived(
+		Number.isFinite(posterSampleTagId) &&
+			Math.floor(posterSampleTagId) >= 1 &&
+			Math.floor(posterSampleTagId) <= data.maxTagId
+	);
 
 	// A6 route signs quick-launch state
 	let signMode = $state<RouteSignSelectionMode>('range');
@@ -473,6 +487,25 @@
 		await goto(`${resolve('/admin/route-signs')}?${query}`);
 	}
 
+	async function handleOpenWallPoster(event: SubmitEvent) {
+		event.preventDefault();
+		if (!posterTagValid || !posterBaseUrl.trim()) return;
+
+		const entries: Array<[string, string]> = [
+			['tag', String(clampSampleTagId(posterSampleTagId, data.maxTagId))],
+			['baseUrl', posterBaseUrl.trim()],
+			['section', posterSectionSubtitle.trim()],
+			['caption', posterCaption.trim()],
+			['clearance', String(clampHoldClearanceMm(posterClearanceMm))]
+		];
+
+		const query = entries
+			.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+			.join('&');
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		await goto(`${resolve('/admin/wall-poster')}?${query}`);
+	}
+
 	async function handleOpenQrPrint(event: SubmitEvent) {
 		event.preventDefault();
 		if (!qrRange) return;
@@ -620,8 +653,8 @@
 	<section class="card admin-login-card">
 		<h1 class="card-title">Admin-Verwaltung</h1>
 		<p class="card-subtitle">
-			Für Umschraub-Resets, Routenschilder- &amp; QR-Sticker-Druck sowie die Aktualisierung der
-			gehashten Mitgliederliste.
+			Für Umschraub-Resets, Routenschilder-, Aushang- &amp; QR-Sticker-Druck sowie die
+			Aktualisierung der gehashten Mitgliederliste.
 		</p>
 
 		<form class="stack" onsubmit={handleAdminLogin}>
@@ -1255,7 +1288,7 @@
 		</div>
 	{:else}
 		<div id="panel-qr" class="stack" role="tabpanel" aria-labelledby="tab-qr">
-			<div class="sub-switch" role="group" aria-label="Druckart wählen">
+			<div class="sub-switch sub-switch-3" role="group" aria-label="Druckart wählen">
 				<button
 					id="print-tool-signs"
 					type="button"
@@ -1267,6 +1300,18 @@
 					}}
 				>
 					Routenschilder (A6)
+				</button>
+				<button
+					id="print-tool-poster"
+					type="button"
+					class="sub-switch-btn"
+					class:active={printTool === 'poster'}
+					aria-pressed={printTool === 'poster'}
+					onclick={() => {
+						printTool = 'poster';
+					}}
+				>
+					Aushang (A4)
 				</button>
 				<button
 					id="print-tool-stickers"
@@ -1484,6 +1529,111 @@
 						</button>
 					</form>
 				</section>
+			{:else if printTool === 'poster'}
+				<section class="card stack">
+					<div class="row-between">
+						<div>
+							<h2 class="card-title">Aushang-Generator (DIN A4)</h2>
+							<p class="card-subtitle">
+								Erzeugt eine druckfertige DIN-A4-Anleitung für die Kletterwand mit illustriertem
+								Routenschild, 3-Schritte-Erklärung, Median-Grafik, Datenschutz-Hinweis und beiden
+								scanbaren QR-Codes.
+							</p>
+						</div>
+						<span class="chip chip-brand mono">DIN A4 · 1 Seite</span>
+					</div>
+
+					<form class="stack" onsubmit={handleOpenWallPoster}>
+						<div class="column-grid">
+							<div class="field">
+								<label for="admin-poster-section">Sektionsname unter DAV-Logo</label>
+								<input
+									id="admin-poster-section"
+									type="text"
+									maxlength={MAX_ROUTE_SIGN_SECTION_LENGTH}
+									class="input"
+									placeholder="z. B. Sektion Musterstadt"
+									bind:value={posterSectionSubtitle}
+								/>
+							</div>
+
+							<div class="field">
+								<label for="admin-poster-tag">Beispiel-Schild #</label>
+								<input
+									id="admin-poster-tag"
+									type="number"
+									min="1"
+									max={data.maxTagId}
+									step="1"
+									class="input mono"
+									bind:value={posterSampleTagId}
+									required
+								/>
+							</div>
+						</div>
+
+						{#if !posterTagValid}
+							<p class="field-error" role="alert">
+								Bitte eine gültige Schild-Nummer zwischen <span class="mono">#1</span> und
+								<span class="mono">#{data.maxTagId}</span> angeben.
+							</p>
+						{/if}
+
+						<div class="field">
+							<label for="admin-poster-baseurl">Basis-URL in beiden QR-Codes</label>
+							<input
+								id="admin-poster-baseurl"
+								type="url"
+								maxlength={MAX_QR_BASE_URL_LENGTH}
+								class="input mono"
+								bind:value={posterBaseUrl}
+								required
+							/>
+							<p class="field-hint">
+								Startseiten-QR zeigt auf die Basis-URL, der Schild-QR auf die gewählte
+								Beispiel-Route (<span class="mono">
+									/r/{clampSampleTagId(posterSampleTagId, data.maxTagId)}
+								</span>).
+							</p>
+						</div>
+
+						<div class="column-grid">
+							<div class="field">
+								<label for="admin-poster-clearance">Griff-Freiraum im Beispiel (mm)</label>
+								<input
+									id="admin-poster-clearance"
+									type="number"
+									min={MIN_HOLD_CLEARANCE_MM}
+									max={MAX_HOLD_CLEARANCE_MM}
+									step="1"
+									class="input mono"
+									bind:value={posterClearanceMm}
+								/>
+							</div>
+
+							<div class="field">
+								<label for="admin-poster-caption">Hinweis unter Schild-QR (optional)</label>
+								<input
+									id="admin-poster-caption"
+									type="text"
+									maxlength={MAX_ROUTE_SIGN_CAPTION_LENGTH}
+									class="input"
+									placeholder="z. B. Grad bewerten & ansehen"
+									bind:value={posterCaption}
+								/>
+							</div>
+						</div>
+
+						<button
+							id="open-wall-poster-btn"
+							type="submit"
+							class="btn btn-primary btn-block"
+							disabled={!posterTagValid || !posterBaseUrl.trim()}
+						>
+							A4-Aushang &amp; PDF öffnen
+						</button>
+					</form>
+				</section>
 			{:else}
 				<section class="card stack">
 					<div class="row-between">
@@ -1692,15 +1842,19 @@
 		border-radius: var(--radius-md);
 	}
 
+	.sub-switch-3 {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
 	.sub-switch-btn {
 		min-height: 44px;
-		padding: 0.4rem 0.6rem;
+		padding: 0.4rem 0.45rem;
 		border: none;
 		border-radius: calc(var(--radius-md) - 4px);
 		background: transparent;
 		color: var(--text-secondary);
 		font-weight: 600;
-		font-size: 0.88rem;
+		font-size: 0.85rem;
 		cursor: pointer;
 		transition:
 			background-color 140ms ease,
